@@ -831,11 +831,55 @@ public partial class FilesPanel : UserControl
     private RemoteEntryViewModel? _dragItem;
     private bool _deferSelect;
 
+    // Seleção por área: arrastar a partir de um espaço vazio (fora do nome e do ícone) desenha um
+    // retângulo e seleciona o que ele toca. Com Ctrl ou Shift, soma ao que já estava selecionado.
+    private MarqueeSelection? _marquee;
+    private List<object> _marqueeBase = [];
+
+    private MarqueeSelection Marquee => _marquee ??= new MarqueeSelection(
+        List,
+        () => _scroller ??= FindChild<ScrollViewer>(List),
+        () => MarqueeSelection.Descendants<ListBoxItem>(List)
+            .Where(i => i.DataContext is RemoteEntryViewModel)
+            .Select(i => (i.DataContext, MarqueeSelection.BoundsIn(i, List))),
+        ApplyMarquee,
+        scrollsByItem: true);
+
+    private void ApplyMarquee(IReadOnlyCollection<object> touched)
+    {
+        var wanted = new HashSet<object>(_marqueeBase);
+        wanted.UnionWith(touched);
+        foreach (var item in List.SelectedItems.Cast<object>().Where(i => !wanted.Contains(i)).ToList())
+        {
+            List.SelectedItems.Remove(item);
+        }
+
+        foreach (var item in wanted.Where(i => !List.SelectedItems.Contains(i)))
+        {
+            List.SelectedItems.Add(item);
+        }
+    }
+
     private void OnListMouseDown(object sender, MouseButtonEventArgs e)
     {
         _dragItem = ItemUnder(e.OriginalSource);
         _dragStart = e.GetPosition(List);
         _deferSelect = false;
+        if (MarqueeSelection.IsBlank(e) && e.ClickCount == 1)
+        {
+            // Espaço vazio: não é arrastar o arquivo, é o começo de um retângulo de seleção.
+            if (_dragItem is null && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                List.UnselectAll(); // clicar no vazio limpa a seleção, como no Explorer
+                List.Focus();
+            }
+
+            _dragItem = null;
+            Marquee.Arm(e);
+            return;
+        }
+
+        Marquee.Disarm();
         if (_dragItem is not null && e.ClickCount == 1 && Keyboard.Modifiers == ModifierKeys.None &&
             List.SelectedItems.Count > 1 && List.SelectedItems.Contains(_dragItem))
         {
@@ -849,6 +893,14 @@ public partial class FilesPanel : UserControl
 
     private void OnListMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (Marquee.Release())
+        {
+            _deferSelect = false;
+            _dragItem = null;
+            e.Handled = true;
+            return;
+        }
+
         if (_deferSelect && _dragItem is { } item)
         {
             List.SelectedItems.Clear();
@@ -862,6 +914,14 @@ public partial class FilesPanel : UserControl
 
     private void OnListMouseMove(object sender, MouseEventArgs e)
     {
+        if (Marquee.Move(e, () => _marqueeBase = (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0
+                ? [.. List.SelectedItems.Cast<object>()]
+                : []))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (e.LeftButton != MouseButtonState.Pressed || _dragItem is not { } item)
         {
             return;

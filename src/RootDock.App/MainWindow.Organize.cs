@@ -78,12 +78,27 @@ public partial class MainWindow
         }
 
         var node = FindAncestor<TreeViewItem>(e.OriginalSource)?.DataContext as TreeNode;
+        // Espaço vazio (fora do nome e do ícone): não arrasta o item, começa um retângulo de seleção.
+        var blank = MarqueeSelection.IsBlank(e) && e.ClickCount == 1;
+        if (blank)
+        {
+            TreeMarquee.Arm(e);
+            if (node is null && Keyboard.Modifiers == ModifierKeys.None && SessionTree.SelectedItem is TreeNode selected)
+            {
+                selected.IsSelected = false; // clicar no vazio limpa a seleção, como no Explorer
+            }
+        }
+        else
+        {
+            TreeMarquee.Disarm();
+        }
+
         if (HandleSelectionClick(e, node))
         {
             return;
         }
 
-        if (node is not null)
+        if (node is not null && !blank)
         {
             _dragStart = e.GetPosition(SessionTree);
             _dragCandidate = node;
@@ -92,6 +107,12 @@ public partial class MainWindow
 
     private void OnTreeMouseMove(object sender, MouseEventArgs e)
     {
+        if (TreeMarquee.Move(e, StartTreeMarquee))
+        {
+            e.Handled = true;
+            return;
+        }
+
         // Arrastar organiza pastas: só na visão por pastas.
         if (_dragging || _dragCandidate is null || e.LeftButton != MouseButtonState.Pressed || _sessions.IsReadOnly ||
             Grouping != TreeGrouping.Folders)

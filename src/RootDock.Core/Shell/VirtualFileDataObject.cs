@@ -78,6 +78,9 @@ public sealed class VirtualFileDataObject : ComDataObject, IDataObjectAsyncCapab
 
     // ------------------------------------------------------------------ IDataObject
 
+    // As recusas daqui viram um código de erro para o Windows (é assim que ele pergunta "você tem
+    // este formato?"). Não são falhas: o depurador não deve parar nelas.
+    [System.Diagnostics.DebuggerNonUserCode]
     public void GetData(ref FORMATETC format, out STGMEDIUM medium)
     {
         medium = default;
@@ -126,6 +129,7 @@ public sealed class VirtualFileDataObject : ComDataObject, IDataObjectAsyncCapab
         throw new COMException("Formato não oferecido.", Hr.DV_E_FORMATETC);
     }
 
+    [System.Diagnostics.DebuggerNonUserCode]
     public void GetDataHere(ref FORMATETC format, ref STGMEDIUM medium) =>
         throw new COMException("Não suportado.", Hr.E_NOTIMPL);
 
@@ -158,6 +162,7 @@ public sealed class VirtualFileDataObject : ComDataObject, IDataObjectAsyncCapab
     /// Guarda o que o Windows anota no objeto durante o arrastar (imagem do arrastar, "Copiar para
     /// ...", efeito realizado). Só HGLOBAL, que é o que o shell usa.
     /// </summary>
+    [System.Diagnostics.DebuggerNonUserCode]
     public void SetData(ref FORMATETC formatIn, ref STGMEDIUM medium, bool release)
     {
         if (medium.tymed != TYMED.TYMED_HGLOBAL || medium.unionmember == IntPtr.Zero)
@@ -188,6 +193,7 @@ public sealed class VirtualFileDataObject : ComDataObject, IDataObjectAsyncCapab
         }
     }
 
+    [System.Diagnostics.DebuggerNonUserCode]
     public IEnumFORMATETC EnumFormatEtc(DATADIR direction)
     {
         if (direction != DATADIR.DATADIR_GET)

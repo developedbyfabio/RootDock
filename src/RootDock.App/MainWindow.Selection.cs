@@ -89,8 +89,59 @@ public partial class MainWindow
         return false;
     }
 
+    // ------------------------------------------------------------------ seleção por área
+    // Arrastar a partir de um espaço vazio desenha um retângulo e marca as sessões que ele toca.
+    // Com Ctrl ou Shift, soma às que já estavam marcadas.
+
+    private MarqueeSelection? _treeMarquee;
+    private HashSet<Guid> _marqueeBase = [];
+
+    private MarqueeSelection TreeMarquee => _treeMarquee ??= new MarqueeSelection(
+        SessionTree,
+        () => _treeScroll ??= MarqueeSelection.Descendants<ScrollViewer>(SessionTree).FirstOrDefault(),
+        () => MarqueeSelection.Descendants<TreeViewItem>(SessionTree)
+            .Where(i => i.DataContext is SessionNode && i.Template?.FindName("Row", i) is FrameworkElement)
+            .Select(i => (i.DataContext, MarqueeSelection.BoundsIn((FrameworkElement)i.Template.FindName("Row", i), SessionTree))),
+        ApplyTreeMarquee,
+        scrollsByItem: false);
+
+    private void StartTreeMarquee()
+    {
+        _pendingSingle = null;
+        _marqueeBase = [];
+        if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0)
+        {
+            _marqueeBase.UnionWith(_picked);
+            if (SessionTree.SelectedItem is SessionNode current)
+            {
+                _marqueeBase.Add(current.Session.Id);
+            }
+        }
+    }
+
+    private void ApplyTreeMarquee(IReadOnlyCollection<object> touched)
+    {
+        _picked.Clear();
+        _picked.UnionWith(_marqueeBase);
+        _picked.UnionWith(touched.OfType<SessionNode>().Select(s => s.Session.Id));
+        // A seleção comum (uma linha só) sai quando o retângulo não a cobre.
+        if (SessionTree.SelectedItem is TreeNode selected && !(selected is SessionNode s && _picked.Contains(s.Session.Id)))
+        {
+            selected.IsSelected = false;
+        }
+
+        ApplyPicked();
+    }
+
     private void OnTreeMouseUp(object sender, MouseButtonEventArgs e)
     {
+        if (TreeMarquee.Release())
+        {
+            _pendingSingle = null;
+            e.Handled = true;
+            return;
+        }
+
         if (_pendingSingle is { } node && !_dragging)
         {
             ClearPicked();
