@@ -281,6 +281,7 @@ public partial class MainWindow : FluentWindow
             UpdateFoldersToggle();
         }, Grouping);
         IndexFolderNodes(nodes);
+        SessionTree.Tag = CanReorderTree ? "reorder" : null; // mostra a alça de reordenar nas linhas
         SessionTree.ItemsSource = nodes;
         UpdateFoldersToggle();
         UpdateSummary();
@@ -485,12 +486,22 @@ public partial class MainWindow : FluentWindow
                 menu.Items.Add(MenuItem("Nova subpasta...", () => _ = NewFolder(folder.Path)));
                 menu.Items.Add(MenuItem("Renomear pasta...", () => _ = RenameFolderAsync(folder), "F2"));
                 menu.Items.Add(MoveFolderMenu(folder));
+                if (_sessions.ManualOrder)
+                {
+                    menu.Items.Add(MenuItem("Ordenar conteúdo por nome (A–Z)", () => SortByName(folder.Path)));
+                }
+
                 menu.Items.Add(new Separator());
                 menu.Items.Add(MenuItem("Excluir pasta vazia", () => _ = DeleteFolder(folder.Path), "Del"));
                 break;
             default:
                 menu.Items.Add(MenuItem("Nova sessão...", () => NewSession("")));
                 menu.Items.Add(MenuItem("Nova pasta...", () => _ = NewFolder("")));
+                if (_sessions.ManualOrder && Grouping == TreeGrouping.Folders)
+                {
+                    menu.Items.Add(MenuItem("Ordenar tudo por nome (A–Z)", () => SortByName(null)));
+                }
+
                 if (_sessions.CanUndo)
                 {
                     menu.Items.Add(new Separator());

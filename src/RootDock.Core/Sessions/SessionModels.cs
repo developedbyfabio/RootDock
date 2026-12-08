@@ -185,6 +185,12 @@ public sealed class SessionDocument
 
     public List<SessionEntry> Sessions { get; set; } = [];
 
+    /// <summary>
+    /// O usuário arrumou a ordem arrastando: pastas e sessões aparecem na ordem das listas acima.
+    /// Falso (padrão): ordem alfabética.
+    /// </summary>
+    public bool ManualOrder { get; set; }
+
     /// <summary>Todas as pastas: as explícitas e as usadas por sessões, incluindo os ancestrais.</summary>
     public IReadOnlyList<string> AllFolders()
     {

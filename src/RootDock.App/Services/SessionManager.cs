@@ -204,6 +204,71 @@ public sealed class SessionManager
         return moved;
     }
 
+    /// <summary>A ordem é a que o usuário arrumou arrastando (senão, alfabética).</summary>
+    public bool ManualOrder => Document.ManualOrder;
+
+    /// <summary>Reordena ou move sessões para uma posição escolhida (antes/depois de <paramref name="anchor"/>).</summary>
+    public bool PlaceSessions(IReadOnlyCollection<Guid> ids, string targetFolder, Guid? anchor, bool after)
+    {
+        var snapshot = Snapshot();
+        if (!SessionOrganizer.PlaceSessions(Document, ids, targetFolder, anchor, after))
+        {
+            return false;
+        }
+
+        ExpandPath(FolderPaths.Normalize(targetFolder));
+        Commit(snapshot, ids.Count == 1 ? "reordenar sessão" : $"reordenar {ids.Count} sessões");
+        return true;
+    }
+
+    /// <summary>Reordena ou move uma pasta para uma posição escolhida. Retorna o caminho final.</summary>
+    public string? PlaceFolder(string folder, string targetParent, string? anchorFolder, bool after)
+    {
+        var snapshot = Snapshot();
+        var source = FolderPaths.Normalize(folder);
+        var placed = SessionOrganizer.PlaceFolder(Document, source, targetParent, anchorFolder, after);
+        if (placed is null)
+        {
+            return null;
+        }
+
+        if (!string.Equals(placed, source, StringComparison.OrdinalIgnoreCase))
+        {
+            RemapCollapsed(source, placed);
+        }
+
+        ExpandPath(FolderPaths.Normalize(targetParent));
+        Commit(snapshot, "reordenar pasta");
+        return placed;
+    }
+
+    /// <summary>Volta o conteúdo direto de uma pasta ("" = raiz) à ordem alfabética.</summary>
+    public bool SortFolderByName(string folder)
+    {
+        var snapshot = Snapshot();
+        if (!SessionOrganizer.SortByName(Document, folder))
+        {
+            return false;
+        }
+
+        Commit(snapshot, "ordenar por nome");
+        return true;
+    }
+
+    /// <summary>Desliga a ordem manual: tudo volta à ordem alfabética.</summary>
+    public bool SortAllByName()
+    {
+        if (!Document.ManualOrder)
+        {
+            return false;
+        }
+
+        var snapshot = Snapshot();
+        Document.ManualOrder = false;
+        Commit(snapshot, "ordenar tudo por nome");
+        return true;
+    }
+
     public string? RenameFolder(string folder, string newName, out string? error)
     {
         var snapshot = Snapshot();
@@ -367,9 +432,10 @@ public sealed class SessionManager
             }
         }
 
-        var sessions = Document.Sessions
-            .Where(s => !filtering || Matches(s, text))
-            .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase);
+        // Ordem manual: a da lista (o usuário arrumou arrastando). Senão, alfabética.
+        var manual = Document.ManualOrder;
+        var matching = Document.Sessions.Where(s => !filtering || Matches(s, text));
+        var sessions = manual ? matching : matching.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase);
 
         var rootSessions = new List<TreeNode>();
         foreach (var session in sessions)
@@ -390,7 +456,7 @@ public sealed class SessionManager
             }
         }
 
-        SortFolders(roots);
+        SortFolders(roots, manual ? SessionOrganizer.FolderRanks(Document) : null);
         if (roots.Count > 0 && rootSessions.Count > 0)
         {
             // Separa visualmente o que está dentro de pastas do que está solto na raiz.
@@ -577,14 +643,20 @@ public sealed class SessionManager
         }
     }
 
-    private static void SortFolders(List<TreeNode> nodes)
+    /// <param name="ranks">Ordem manual das pastas (null: alfabética). Pasta sem posição fica no fim, por nome.</param>
+    private static void SortFolders(List<TreeNode> nodes, IReadOnlyDictionary<string, int>? ranks)
     {
-        nodes.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+        int Rank(TreeNode node) => ranks is not null && node is FolderNode f && ranks.TryGetValue(f.Path, out var rank) ? rank : int.MaxValue;
+        nodes.Sort((a, b) =>
+        {
+            var byRank = ranks is null ? 0 : Rank(a).CompareTo(Rank(b));
+            return byRank != 0 ? byRank : string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase);
+        });
         foreach (var folder in nodes.OfType<FolderNode>())
         {
             var children = folder.Children.ToList();
             var subFolders = children.OfType<FolderNode>().Cast<TreeNode>().ToList();
-            SortFolders(subFolders);
+            SortFolders(subFolders, ranks);
             folder.Children.Clear();
             foreach (var child in subFolders.Concat(children.OfType<SessionNode>()))
             {
