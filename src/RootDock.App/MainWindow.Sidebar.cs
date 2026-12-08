@@ -70,4 +70,73 @@ public partial class MainWindow
     /// <summary>Largura da barra lateral para guardar nas preferências (a de expandida, mesmo estando recolhida).</summary>
     private double SidebarWidthToRemember() =>
         IsSidebarCollapsed ? _sidebarExpandedWidth : _sidebarBeforeDetails ?? SidebarColumn.ActualWidth;
+
+    // ------------------------------------------------------------------ recolher/expandir todas as pastas
+
+    private bool _togglingAllFolders;
+
+    // Setas que se encontram (recolher) e setas que se afastam (expandir).
+    private static readonly System.Windows.Media.Geometry CollapseAllIcon = System.Windows.Media.Geometry.Parse("M4,2.5 L8,6.5 L12,2.5 M4,13.5 L8,9.5 L12,13.5");
+    private static readonly System.Windows.Media.Geometry ExpandAllIcon = System.Windows.Media.Geometry.Parse("M4,6.5 L8,2.5 L12,6.5 M4,9.5 L8,13.5 L12,9.5");
+
+    private static IEnumerable<ViewModels.FolderNode> AllFolders(IEnumerable<ViewModels.TreeNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            if (node is ViewModels.FolderNode folder)
+            {
+                yield return folder;
+            }
+
+            foreach (var inner in AllFolders(node.Children))
+            {
+                yield return inner;
+            }
+        }
+    }
+
+    /// <summary>Com alguma pasta aberta, o clique recolhe todas; com todas recolhidas, abre todas.</summary>
+    private void OnToggleAllFolders(object sender, RoutedEventArgs e)
+    {
+        var folders = AllFolders(TreeNodes()).ToList();
+        if (folders.Count == 0)
+        {
+            return;
+        }
+
+        var expand = !folders.Any(f => f.IsExpanded);
+        _togglingAllFolders = true;
+        try
+        {
+            foreach (var folder in folders)
+            {
+                folder.IsExpanded = expand;
+            }
+        }
+        finally
+        {
+            _togglingAllFolders = false;
+        }
+
+        // Durante uma busca as pastas ficam abertas só para mostrar o resultado: nada é guardado.
+        if (string.IsNullOrWhiteSpace(SearchBox.Text))
+        {
+            _settings.CollapsedFolders = _sessions.CollapsedFolders.ToList();
+            SaveSettings();
+        }
+
+        UpdateFoldersToggle();
+    }
+
+    /// <summary>O mesmo botão, no mesmo lugar: o ícone e a dica dizem o que o clique faz agora.</summary>
+    private void UpdateFoldersToggle()
+    {
+        var folders = AllFolders(TreeNodes()).ToList();
+        var collapse = folders.Any(f => f.IsExpanded);
+        FoldersToggleButton.IsEnabled = folders.Count > 0;
+        FoldersToggleIcon.Data = collapse ? CollapseAllIcon : ExpandAllIcon;
+        var label = collapse ? "Recolher todas as pastas" : "Expandir todas as pastas";
+        FoldersToggleButton.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(FoldersToggleButton, label);
+    }
 }

@@ -33,6 +33,9 @@ public partial class App : Application
             }
         }));
 
+        // Touchpad: as listas andam na proporção do gesto, em vez de um clique inteiro por mensagem.
+        PreciseWheel.Register();
+
         // RootDock.exe --data "D:\RootDock"  (modo portátil ou testes, sem tocar em %APPDATA%)
         var dataOption = ReadOption(e.Args, "--data");
         var paths = dataOption is { Length: > 0 } dataDir ? new AppPaths(Path.GetFullPath(dataDir)) : AppPaths.Default;

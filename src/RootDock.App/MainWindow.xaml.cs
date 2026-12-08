@@ -271,11 +271,18 @@ public partial class MainWindow : FluentWindow
         var nodes = _sessions.BuildTree(SearchBox.Text, (folder, expanded) =>
         {
             _sessions.SetCollapsed(folder.Path, !expanded);
+            if (_togglingAllFolders)
+            {
+                return; // "recolher/expandir todas" guarda uma vez só, no fim
+            }
+
             _settings.CollapsedFolders = _sessions.CollapsedFolders.ToList();
             SaveSettings();
+            UpdateFoldersToggle();
         }, Grouping);
         IndexFolderNodes(nodes);
         SessionTree.ItemsSource = nodes;
+        UpdateFoldersToggle();
         UpdateSummary();
         ApplyPicked();
     }

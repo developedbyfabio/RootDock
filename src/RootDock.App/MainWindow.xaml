@@ -158,6 +158,7 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <ui:TextBox x:Name="SearchBox" PlaceholderText="Buscar sessões"
                                 Icon="{ui:SymbolIcon Search24}" TextChanged="OnSearchChanged" ClearButtonEnabled="True" />
@@ -168,6 +169,14 @@
                         <ComboBoxItem Content="Ambiente" Tag="Environment" />
                         <ComboBoxItem Content="Tags" Tag="Tags" />
                     </ComboBox>
+                    <!-- Recolhe todas as pastas de uma vez, ou abre todas; o ícone e a dica dizem o que o clique faz -->
+                    <ui:Button Grid.Column="2" x:Name="FoldersToggleButton" Click="OnToggleAllFolders" Margin="6,0,0,0" Padding="9,0"
+                               VerticalAlignment="Stretch" ToolTip="Recolher todas as pastas" AutomationProperties.Name="Recolher todas as pastas">
+                        <!-- Desenhado aqui (setas que se encontram = recolher, que se afastam = expandir): mesmo tamanho nos dois estados -->
+                        <Path x:Name="FoldersToggleIcon" Width="16" Height="16" Data="M4,2.5 L8,6.5 L12,2.5 M4,13.5 L8,9.5 L12,13.5"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}"
+                              StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                    </ui:Button>
                 </Grid>
                 <!-- Solte aqui para tirar da pasta (aparece durante o arraste) -->
                 <Border DockPanel.Dock="Bottom" x:Name="RootDropZone" Visibility="Collapsed" AllowDrop="True"
