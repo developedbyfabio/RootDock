@@ -1047,6 +1047,13 @@ public sealed partial class AssistantService : IDisposable
                 var title = events.Where(item => AssistantService.Text(item, "type") == "user")
                     .Select(item => AssistantService.Text(item, "text")).FirstOrDefault();
 
+                // Pergunta feita com "Responder": o título é a pergunta, não o trecho citado (linhas com ">").
+                if (title is not null && title.Split('\n').SkipWhile(l => l.StartsWith('>')).ToArray() is { } asked &&
+                    string.Join('\n', asked).Trim() is { Length: > 0 } question)
+                {
+                    title = question;
+                }
+
                 title = (title ?? "Conversa").ReplaceLineEndings(" ").Trim();
                 _owner._history.Save(new AssistantHistoryRecord
                 {

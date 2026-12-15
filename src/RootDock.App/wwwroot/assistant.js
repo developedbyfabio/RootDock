@@ -388,9 +388,111 @@
       if (row.children.length) el.appendChild(row);
       else { const lost = document.createElement('div'); lost.className = 'note'; lost.textContent = '[imagem anexada]'; el.appendChild(lost); }
     }
-    el.appendChild(document.createTextNode(msg.text || ''));
+    // Pergunta feita com "Responder": o trecho citado vem na frente, em linhas começadas por ">".
+    const { quoted, rest } = splitQuote(msg.text || '');
+    if (quoted) {
+      const cite = document.createElement('div');
+      cite.className = 'user-quote';
+      cite.textContent = quoted;
+      if (quoted.split('\n').length > 6 || quoted.length > 420) {
+        cite.classList.add('long');
+        cite.title = 'Clique para ver o trecho inteiro';
+        cite.addEventListener('click', () => { if (!window.getSelection().toString()) cite.classList.toggle('open'); });
+      }
+      el.appendChild(cite);
+    }
+    el.appendChild(document.createTextNode(rest));
     return el;
   }
+
+  // ---------- Responder a um trecho selecionado ----------
+  // Selecionar um pedaço da conversa mostra o botão "Responder"; o trecho vai para cima do campo de
+  // texto e segue na frente da próxima pergunta como citação (linhas com ">"), que todo modelo entende.
+
+  const MAX_QUOTE = 4000;
+  const replyBtn = $('reply-btn');
+  const quoteBox = $('quote');
+  let quote = '';
+
+  function splitQuote(text) {
+    const lines = text.split('\n');
+    let i = 0;
+    while (i < lines.length && lines[i].startsWith('>')) i++;
+    if (i === 0) return { quoted: '', rest: text };
+    const quoted = lines.slice(0, i).map((l) => l.replace(/^> ?/, '')).join('\n').trim();
+    while (i < lines.length && !lines[i].trim()) i++;
+    return { quoted, rest: lines.slice(i).join('\n') };
+  }
+
+  const asQuote = (text) => text.split('\n').map((l) => (l ? '> ' + l : '>')).join('\n');
+
+  function setQuote(text) {
+    quote = text;
+    quoteBox.hidden = !text;
+    $('quote-text').textContent = text;
+  }
+
+  /** Texto selecionado, se a seleção inteira está dentro da conversa. */
+  function selectedInChat() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    if (!messages.contains(sel.anchorNode) || !messages.contains(sel.focusNode)) return null;
+    let text = sel.toString().replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (!text) return null;
+    if (text.length > MAX_QUOTE) text = text.slice(0, MAX_QUOTE).trimEnd() + '…';
+    return { text, range: sel.getRangeAt(0) };
+  }
+
+  function hideReply() { replyBtn.hidden = true; }
+
+  /** Põe o botão logo acima do começo da seleção (ou abaixo do fim, se não couber em cima). */
+  function placeReply() {
+    const found = selectedInChat();
+    if (!found) { hideReply(); return; }
+    const rects = [...found.range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    if (!rects.length) { hideReply(); return; }
+    const area = chat.getBoundingClientRect();
+    const first = rects[0];
+    const last = rects[rects.length - 1];
+    replyBtn.hidden = false;
+    const w = replyBtn.offsetWidth, h = replyBtn.offsetHeight, gap = 6;
+    let top = first.top - h - gap;
+    if (top < area.top + 2) top = last.bottom + gap;
+    // A seleção rolou para fora da conversa: o botão some em vez de flutuar sobre o resto da tela.
+    if (top < area.top + 2 || top + h > area.bottom - 2) { hideReply(); return; }
+    const anchor = top < first.top ? first.left : last.right - w;
+    const left = Math.max(area.left + 6, Math.min(anchor, area.right - w - 10));
+    replyBtn.style.top = Math.round(top) + 'px';
+    replyBtn.style.left = Math.round(left) + 'px';
+  }
+
+  let selecting = false;
+  document.addEventListener('mousedown', (e) => {
+    if (replyBtn.contains(e.target)) { e.preventDefault(); return; } // o clique não desfaz a seleção
+    selecting = e.button === 0;
+    hideReply();
+  });
+  // No fim do arraste (ou de um duplo clique numa palavra); a seleção só fica pronta depois do evento.
+  document.addEventListener('mouseup', (e) => {
+    if (e.button !== 0 || replyBtn.contains(e.target)) return;
+    selecting = false;
+    setTimeout(placeReply, 0);
+  });
+  document.addEventListener('keyup', (e) => { if (e.shiftKey || e.key === 'Shift') placeReply(); });
+  document.addEventListener('selectionchange', () => { if (!selecting && !selectedInChat()) hideReply(); });
+  chat.addEventListener('scroll', () => { if (!replyBtn.hidden) placeReply(); }, { passive: true });
+  window.addEventListener('resize', hideReply);
+  window.addEventListener('blur', hideReply);
+
+  replyBtn.addEventListener('click', () => {
+    const found = selectedInChat();
+    hideReply();
+    if (!found) return;
+    setQuote(found.text);
+    window.getSelection().removeAllRanges();
+    input.focus();
+  });
+  $('quote-remove').addEventListener('click', () => { setQuote(''); input.focus(); });
 
   function onTool(msg) {
     if (msg.name === 'update_tasks') return; // aparece na lista de tarefas, não como cartão
@@ -516,6 +618,8 @@
     onTasks([]);
     messages.textContent = '';
     welcome.hidden = false;
+    hideReply();
+    setQuote(''); // o trecho citado era da conversa que saiu da tela
   }
 
   // ---------- Imagens anexadas à mensagem ----------
@@ -605,12 +709,14 @@
 
   function submit() {
     if (state.busy) { send({ type: 'stop' }); return; }
-    const text = input.value.trim();
-    if (!text && !attachments.length) return;
+    const typed = input.value.trim();
+    if (!typed && !attachments.length) { if (quote) input.focus(); return; } // só a citação não é uma pergunta
+    const text = quote ? asQuote(quote) + '\n\n' + typed : typed;
     input.value = '';
     autosize();
     send({ type: 'send', text, images: attachments.splice(0) });
     renderAttachments();
+    setQuote('');
   }
 
   $('retry-btn').addEventListener('click', () => {
@@ -623,6 +729,8 @@
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!state.busy) submit(); }
     else if (e.key === 'Escape' && state.busy) { e.preventDefault(); send({ type: 'stop' }); }
+    // Apagar com o campo vazio tira o trecho citado.
+    else if (e.key === 'Backspace' && quote && !input.value) { e.preventDefault(); setQuote(''); }
   });
   sendBtn.addEventListener('click', submit);
   modeBox.addEventListener('change', () => { showMode(modeBox.value); send({ type: 'setMode', mode: modeBox.value }); });
