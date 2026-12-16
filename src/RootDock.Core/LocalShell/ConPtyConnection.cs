@@ -11,6 +11,7 @@ public sealed class ConPtyConnection : ITerminalConnection
 {
     private readonly string _commandLine;
     private readonly string _workingDirectory;
+    private readonly IReadOnlyDictionary<string, string>? _environment;
     private readonly OutboundQueue _outbound = new();
     private readonly object _pcGate = new();
 
@@ -21,9 +22,11 @@ public sealed class ConPtyConnection : ITerminalConnection
     private int _closed;
     private string? _closeReason;
 
-    public ConPtyConnection(string commandLine, string? workingDirectory = null)
+    /// <param name="environment">Variáveis de ambiente a mais para o shell (as do RootDock continuam valendo).</param>
+    public ConPtyConnection(string commandLine, string? workingDirectory = null, IReadOnlyDictionary<string, string>? environment = null)
     {
         _commandLine = commandLine;
+        _environment = environment is { Count: > 0 } ? environment : null;
         _workingDirectory = workingDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 
@@ -144,15 +147,28 @@ public sealed class ConPtyConnection : ITerminalConnection
             // Sem herdar stdin/stdout do RootDock: toda E/S passa pelo pseudo console.
             startup.StartupInfo.dwFlags = StartfUseStdHandles;
 
-            var commandLine = (_commandLine + '\0').ToCharArray();
-            if (!CreateProcess(null, commandLine, IntPtr.Zero, IntPtr.Zero, false, ExtendedStartupInfoPresent,
-                    IntPtr.Zero, _workingDirectory, ref startup, out var info))
-            {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), $"Não foi possível iniciar '{_commandLine}'.");
-            }
+            // Um programa aberto por um lançador que desliga o Ctrl+C (grupo de processos novo) passa
+            // isso adiante para os filhos: o shell abriria sem conseguir interromper comandos.
+            SetConsoleCtrlHandler(IntPtr.Zero, false);
 
-            CloseHandle(info.hThread);
-            return new SafeProcessHandle(info.hProcess, ownsHandle: true);
+            var commandLine = (_commandLine + '\0').ToCharArray();
+            var environment = _environment is null ? IntPtr.Zero : Marshal.StringToHGlobalUni(EnvironmentBlock(_environment));
+            try
+            {
+                if (!CreateProcess(null, commandLine, IntPtr.Zero, IntPtr.Zero, false,
+                        ExtendedStartupInfoPresent | (environment == IntPtr.Zero ? 0 : CreateUnicodeEnvironment),
+                        environment, _workingDirectory, ref startup, out var info))
+                {
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), $"Não foi possível iniciar '{_commandLine}'.");
+                }
+
+                CloseHandle(info.hThread);
+                return new SafeProcessHandle(info.hProcess, ownsHandle: true);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(environment);
+            }
         }
         finally
         {
@@ -163,6 +179,32 @@ public sealed class ConPtyConnection : ITerminalConnection
 
             Marshal.FreeHGlobal(attributeList);
         }
+    }
+
+    /// <summary>
+    /// O ambiente deste processo com as variáveis a mais, no formato do CreateProcess:
+    /// "NOME=valor\0" em ordem alfabética, com um "\0" a mais no fim.
+    /// </summary>
+    internal static string EnvironmentBlock(IReadOnlyDictionary<string, string> extra)
+    {
+        var all = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Collections.DictionaryEntry variable in Environment.GetEnvironmentVariables())
+        {
+            all[(string)variable.Key] = (string?)variable.Value ?? "";
+        }
+
+        foreach (var (name, value) in extra)
+        {
+            all[name] = value;
+        }
+
+        var block = new System.Text.StringBuilder();
+        foreach (var (name, value) in all)
+        {
+            block.Append(name).Append('=').Append(value).Append('\0');
+        }
+
+        return block.Append('\0').ToString();
     }
 
     private void ReadLoop()

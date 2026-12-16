@@ -70,6 +70,9 @@ public static class TerminalText
         return string.Join('\n', lines.Skip(Math.Max(0, lines.Count - maxLines)));
     }
 
+    private static int Count(ReadOnlySpan<char> parameters) =>
+        int.TryParse(parameters, out var count) && count > 0 ? Math.Min(count, 2000) : 1;
+
     private static void Put(StringBuilder line, ref int column, char c)
     {
         if (column < line.Length)
@@ -111,6 +114,25 @@ public static class TerminalText
                 else if (raw[i] == 'G' || (raw[i] == 'H' && parameters.Length == 0))
                 {
                     column = 0;
+                }
+                else if (raw[i] == 'H' && parameters.LastIndexOf(';') is >= 0 and var split &&
+                         int.TryParse(parameters[(split + 1)..], out var target) && target is >= 1 and <= 2000)
+                {
+                    // Console do Windows redesenhando a linha digitada: volta à coluna e escreve por cima.
+                    column = target - 1;
+                }
+                else if (raw[i] == 'C')
+                {
+                    column = Math.Min(2000, column + Count(parameters));
+                }
+                else if (raw[i] == 'X')
+                {
+                    // Apaga N caracteres a partir do cursor, sem movê-lo.
+                    var end = Math.Min(line.Length, column + Count(parameters));
+                    for (var at = column; at < end; at++)
+                    {
+                        line[at] = ' ';
+                    }
                 }
             }
 

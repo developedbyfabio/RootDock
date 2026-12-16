@@ -184,7 +184,7 @@ public sealed class EditorService
             document.Modified = after.Modified;
             document.Size = after.Size;
             Reply(id, ok: true, message: $"Salvo às {DateTime.Now:HH:mm:ss}");
-            if (RemotePath.Parent(document.Path) == document.Files.CurrentPath)
+            if (document.Files.Paths.Parent(document.Path) == document.Files.CurrentPath)
             {
                 _ = document.Files.RefreshAsync(); // tamanho e data novos na lista
             }
@@ -306,7 +306,7 @@ public sealed class EditorService
         {
             var folder = Path.Combine(Path.GetTempPath(), "RootDock", "editor-backup");
             Directory.CreateDirectory(folder);
-            var file = Path.Combine(folder, $"{DateTime.Now:yyyyMMdd-HHmmss}-{RemoteFilesViewModel.SafeLocalName(RemotePath.Name(document.Path))}");
+            var file = Path.Combine(folder, $"{DateTime.Now:yyyyMMdd-HHmmss}-{RemoteFilesViewModel.SafeLocalName(document.Files.Paths.Name(document.Path))}");
             File.WriteAllBytes(file, original);
             return file;
         }

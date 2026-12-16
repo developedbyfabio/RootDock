@@ -40,6 +40,22 @@ public static class LocalShells
             File.Exists(path) ? new LocalShellInfo(kind, name, args is null ? Quote(path) : $"{Quote(path)} {args}") : null;
     }
 
+    /// <summary>
+    /// O PowerShell em que os comandos do assistente rodam neste computador: o 7 quando a aba é dele
+    /// (e está instalado), senão o Windows PowerShell, que todo Windows tem.
+    /// </summary>
+    public static string PowerShellPath(LocalShellKind kind)
+    {
+        var windows = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+        if (kind != LocalShellKind.Pwsh)
+        {
+            return windows;
+        }
+
+        var seven = FindOnPath("pwsh.exe") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7", "pwsh.exe");
+        return File.Exists(seven) ? seven : windows;
+    }
+
     private static string Quote(string path) => path.Contains(' ') ? $"\"{path}\"" : path;
 
     private static string? FindOnPath(string exe)

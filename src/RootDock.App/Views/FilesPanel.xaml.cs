@@ -407,6 +407,17 @@ public partial class FilesPanel : UserControl
         Placeholder.Visibility = has || rdp ? Visibility.Collapsed : Visibility.Visible;
         RdpCard.Visibility = rdp ? Visibility.Visible : Visibility.Collapsed;
         ContentRoot.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+
+        // Terminal local: os arquivos são deste computador, então não há o que transferir nem baixar.
+        var local = Vm is { IsLocal: true };
+        var remote = local ? Visibility.Collapsed : Visibility.Visible;
+        ManagerButton.Visibility = remote;
+        ServerTransferButton.Visibility = remote;
+        DownloadButton.Visibility = remote;
+        UploadButton.ToolTip = local
+            ? "Copiar arquivos para esta pasta (ou arraste do Windows)"
+            : "Enviar arquivos para esta pasta (ou arraste do Windows)";
+        CdButton.Visibility = Vm is null or { CanChangeTerminalDirectory: true } ? Visibility.Visible : Visibility.Collapsed;
         if (has && IsVisible)
         {
             Activate();
@@ -563,6 +574,13 @@ public partial class FilesPanel : UserControl
     /// <summary>VS Code (se instalado) ou o programa padrão do Windows, reenviando a cada salvamento.</summary>
     private async Task OpenExternalAsync(RemoteEntryViewModel item)
     {
+        if (Vm is { IsLocal: true })
+        {
+            // O arquivo já está neste computador: abre o próprio, sem cópia temporária.
+            OpenLocal(item.Entry.FullPath, select: false);
+            return;
+        }
+
         if (Vm is not { } vm || Editor is null)
         {
             return;
@@ -576,6 +594,23 @@ public partial class FilesPanel : UserControl
         {
             Log.Error($"Abrir {item.Entry.FullPath}", ex);
             await Prompts.InfoAsync("Não foi possível abrir", ex.Message);
+        }
+    }
+
+    /// <summary>Abre o arquivo no programa padrão do Windows, ou mostra o item selecionado no Explorador.</summary>
+    private void OpenLocal(string path, bool select)
+    {
+        try
+        {
+            var info = select
+                ? new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
+                : new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true };
+            System.Diagnostics.Process.Start(info)?.Dispose();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            Log.Error($"Abrir {path}", ex);
+            Vm?.Notify($"Não foi possível abrir: {ex.Message}", true);
         }
     }
 
@@ -603,15 +638,26 @@ public partial class FilesPanel : UserControl
             if (one.IsDirectory)
             {
                 menu.Items.Add(Menu("Abrir pasta", () => _ = OpenAsync(one), "Enter"));
-                menu.Items.Add(Menu("Ir para esta pasta no terminal", () => vm.ChangeTerminalDirectory(one.Entry.FullPath)));
+                if (vm.CanChangeTerminalDirectory)
+                {
+                    menu.Items.Add(Menu("Ir para esta pasta no terminal", () => vm.ChangeTerminalDirectory(one.Entry.FullPath)));
+                }
             }
             else
             {
                 var edit = Menu("Editar no RootDock", () => _ = OpenAsync(one), "Enter");
                 edit.FontWeight = FontWeights.SemiBold;
                 menu.Items.Add(edit);
-                menu.Items.Add(Menu(RemoteEditService.VsCodePath is null ? "Abrir no programa padrão" : "Abrir no VS Code", () => _ = OpenExternalAsync(one)));
-                menu.Items.Add(Menu("Acompanhar no terminal (tail -f)", () => vm.FollowInTerminal(one.Entry.FullPath)));
+                menu.Items.Add(Menu(vm.IsLocal || RemoteEditService.VsCodePath is null ? "Abrir no programa padrão" : "Abrir no VS Code", () => _ = OpenExternalAsync(one)));
+                if (vm.CanFollowInTerminal)
+                {
+                    menu.Items.Add(Menu(vm.IsLocal ? "Acompanhar no terminal (Get-Content -Wait)" : "Acompanhar no terminal (tail -f)", () => vm.FollowInTerminal(one.Entry.FullPath)));
+                }
+            }
+
+            if (vm.IsLocal)
+            {
+                menu.Items.Add(Menu("Mostrar no Explorador de Arquivos", () => OpenLocal(one.Entry.FullPath, select: true)));
             }
 
             menu.Items.Add(new Separator());
@@ -619,13 +665,17 @@ public partial class FilesPanel : UserControl
 
         if (selected.Count > 0)
         {
-            menu.Items.Add(Menu("Baixar para Downloads", () => Download(selected, DownloadsFolder())));
-            menu.Items.Add(Menu("Baixar para...", () => DownloadTo(selected)));
+            if (!vm.IsLocal)
+            {
+                menu.Items.Add(Menu("Baixar para Downloads", () => Download(selected, DownloadsFolder())));
+                menu.Items.Add(Menu("Baixar para...", () => DownloadTo(selected)));
+            }
+
             menu.Items.Add(Menu("Copiar caminho", () => SafeClipboard.SetText(string.Join(Environment.NewLine, selected.Select(s => s.Entry.FullPath))), "Ctrl+C"));
             if (selected.Count == 1)
             {
                 menu.Items.Add(Menu("Renomear...", () => _ = RenameAsync(selected[0]), "F2"));
-                if (!selected[0].IsDirectory)
+                if (!selected[0].IsDirectory && !vm.IsLocal)
                 {
                     menu.Items.Add(Menu("Permissões...", () => _ = ChmodAsync(selected[0])));
                 }
@@ -636,7 +686,7 @@ public partial class FilesPanel : UserControl
             menu.Items.Add(new Separator());
         }
 
-        menu.Items.Add(Menu("Enviar arquivos aqui...", () => OnUpload(this, new RoutedEventArgs())));
+        menu.Items.Add(Menu(vm.IsLocal ? "Copiar arquivos para cá..." : "Enviar arquivos aqui...", () => OnUpload(this, new RoutedEventArgs())));
         menu.Items.Add(Menu("Nova pasta...", () => OnNewFolder(this, new RoutedEventArgs())));
         menu.Items.Add(Menu("Novo arquivo...", () => OnNewFile(this, new RoutedEventArgs())));
         menu.Items.Add(Menu("Atualizar", () => _ = vm.RefreshAsync(), "F5"));
@@ -678,7 +728,7 @@ public partial class FilesPanel : UserControl
             return;
         }
 
-        var dialog = new OpenFileDialog { Title = $"Enviar para {vm.CurrentPath}", Multiselect = true };
+        var dialog = new OpenFileDialog { Title = $"{(vm.IsLocal ? "Copiar" : "Enviar")} para {vm.CurrentPath}", Multiselect = true };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true)
         {
             await UploadAsync(dialog.FileNames, vm.CurrentPath);
@@ -710,7 +760,7 @@ public partial class FilesPanel : UserControl
 
         var existing = vm.ExistingNames(paths.Select(p => Path.GetFileName(p.TrimEnd('\\'))), target);
         if (existing.Count > 0 &&
-            !await Prompts.ConfirmAsync("Substituir no servidor?",
+            !await Prompts.ConfirmAsync(vm.IsLocal ? "Substituir?" : "Substituir no servidor?",
                 $"{existing.Count} item(ns) já existe(m) em {target}:\n\n{string.Join("\n", existing.Take(8))}{(existing.Count > 8 ? "\n..." : "")}\n\nSubstituir?",
                 "Substituir", danger: true))
         {
@@ -757,6 +807,12 @@ public partial class FilesPanel : UserControl
                 return;
             }
 
+            if (vm.IsLocal && name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                await Prompts.InfoAsync("Nome inválido", "O nome não pode conter \\ / : * ? \" < > |");
+                return;
+            }
+
             await vm.RenameAsync(item, name);
         }
     }
@@ -770,6 +826,20 @@ public partial class FilesPanel : UserControl
 
         var list = string.Join("\n", items.Take(8).Select(i => (i.IsDirectory ? "📁 " : "") + i.Entry.FullPath)) + (items.Count > 8 ? "\n..." : "");
         var hasFolders = items.Any(i => i.IsDirectory && !i.Entry.IsSymlink);
+        if (vm.IsLocal)
+        {
+            // Neste computador a exclusão vai para a Lixeira, como no Explorador.
+            if (await Prompts.ConfirmAsync("Mover para a Lixeira?",
+                    $"Mover para a Lixeira deste computador:\n\n{list}" +
+                    (hasFolders ? "\n\nPastas vão com todo o conteúdo." : "") +
+                    "\n\nEm unidades sem Lixeira (rede, pendrive) a exclusão é definitiva.", "Mover para a Lixeira", danger: true))
+            {
+                await vm.DeleteAsync(items);
+            }
+
+            return;
+        }
+
         var text = $"Excluir do servidor {vm.Session.Name}:\n\n{list}\n\n" +
                    (hasFolders ? "Pastas são apagadas com todo o conteúdo. " : "") +
                    "Não há lixeira: não dá para desfazer." +

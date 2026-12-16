@@ -29,7 +29,8 @@ public sealed class RemoteEntryViewModel
     private static readonly HashSet<string> CodeExt = [".php", ".js", ".ts", ".py", ".sh", ".cs", ".java", ".go", ".rb", ".css", ".html", ".vue", ".sql"];
     private static readonly HashSet<string> ConfigExt = [".conf", ".cfg", ".ini", ".yml", ".yaml", ".json", ".xml", ".env", ".toml", ".service"];
 
-    public RemoteEntryViewModel(RemoteEntry entry, string? owner = null, string? group = null)
+    /// <param name="local">Arquivo deste computador: não há dono, grupo nem permissões de servidor para mostrar.</param>
+    public RemoteEntryViewModel(RemoteEntry entry, string? owner = null, string? group = null, bool local = false)
     {
         Entry = entry;
         Owner = owner ?? entry.UserId.ToString(CultureInfo.InvariantCulture);
@@ -49,7 +50,7 @@ public sealed class RemoteEntryViewModel
             _ => (SymbolRegular.Document20, ServerStatusViewModel.Muted),
         };
         SizeText = entry.IsDirectory ? "" : Format.Bytes(entry.Size);
-        ToolTip = $"{entry.FullPath}\n{entry.Permissions}   uid {entry.UserId}  gid {entry.GroupId}\n" +
+        ToolTip = $"{entry.FullPath}\n" + (local ? "" : $"{entry.Permissions}   uid {entry.UserId}  gid {entry.GroupId}\n") +
                   (entry.IsDirectory ? "" : $"{Format.Bytes(entry.Size)}  ·  ") + $"modificado {Format.Date(entry.Modified)}";
     }
 
@@ -100,15 +101,16 @@ public enum FileSortColumn
 }
 
 /// <summary>
-/// Painel de arquivos de um terminal SSH: SFTP aberto sob demanda, navegação, filtro,
-/// acompanhamento da pasta do terminal e operações (enviar, baixar, renomear, excluir).
+/// Painel de arquivos de um terminal: os do servidor (SFTP aberto sob demanda) numa aba SSH, ou
+/// os deste computador numa aba de terminal local. Navegação, filtro, acompanhamento da pasta do
+/// terminal e operações (enviar, baixar, renomear, excluir).
 /// </summary>
 public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
 {
-    private readonly Func<CancellationToken, Task<RemoteFileSystem>> _connect;
+    private readonly Func<CancellationToken, Task<IFileStore>> _connect;
     private readonly Action<string> _sendToTerminal;
     private readonly TransferQueue _transfers;
-    private RemoteFileSystem? _fs;
+    private IFileStore? _fs;
     private Task? _connecting;
     private CancellationTokenSource? _listCts;
     private List<RemoteEntry> _all = [];
@@ -117,17 +119,33 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
 
     public RemoteFilesViewModel(
         SessionEntry session,
-        Func<CancellationToken, Task<RemoteFileSystem>> connect,
+        Func<CancellationToken, Task<IFileStore>> connect,
         Action<string> sendToTerminal,
         TransferQueue transfers)
     {
         Session = session;
+        IsLocal = session.Kind == SessionKind.LocalShell;
+        Paths = IsLocal ? PathStyle.Windows : PathStyle.Posix;
         _connect = connect;
         _sendToTerminal = sendToTerminal;
         _transfers = transfers;
     }
 
     public SessionEntry Session { get; }
+
+    /// <summary>Arquivos deste computador (aba de terminal local), e não de um servidor.</summary>
+    public bool IsLocal { get; }
+
+    /// <summary>Como os caminhos são escritos aqui ("/" no servidor, "\" no Windows).</summary>
+    public PathStyle Paths { get; }
+
+    /// <summary>O shell da aba aceita "ir para esta pasta" digitado pelo painel.</summary>
+    public bool CanChangeTerminalDirectory =>
+        !IsLocal || (Session.LocalShell ?? LocalShellKind.PowerShell) is LocalShellKind.PowerShell or LocalShellKind.Pwsh or LocalShellKind.Cmd;
+
+    /// <summary>O shell da aba tem como acompanhar um arquivo (tail -f no servidor, Get-Content -Wait no PowerShell).</summary>
+    public bool CanFollowInTerminal =>
+        !IsLocal || (Session.LocalShell ?? LocalShellKind.PowerShell) is LocalShellKind.PowerShell or LocalShellKind.Pwsh;
 
     public BulkObservableCollection<RemoteEntryViewModel> Entries { get; } = [];
 
@@ -249,10 +267,10 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
     public void Notify(string text, bool isError) => Notice?.Invoke(text, isError);
 
     /// <summary>SFTP conectado (reabre se caiu). Usado também pela edição remota.</summary>
-    public async Task<RemoteFileSystem> GetFileSystemAsync()
+    public async Task<IFileStore> GetFileSystemAsync()
     {
         await EnsureConnectedAsync();
-        return _fs ?? throw new IOException(Message.Length > 0 ? Message : "SFTP indisponível.");
+        return _fs ?? throw new IOException(Message.Length > 0 ? Message : IsLocal ? "Arquivos indisponíveis." : "SFTP indisponível.");
     }
 
     /// <summary>Terminal desconectado: o SFTP só reabre quando a sessão voltar.</summary>
@@ -341,12 +359,12 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException)
         {
         }
-        catch (SftpPermissionDeniedException)
+        catch (Exception ex) when (ex is SftpPermissionDeniedException or UnauthorizedAccessException)
         {
             PathInput = CurrentPath;
             Notice?.Invoke($"Sem permissão para abrir {path}", true);
         }
-        catch (SftpPathNotFoundException)
+        catch (Exception ex) when (ex is SftpPathNotFoundException or DirectoryNotFoundException or DriveNotFoundException)
         {
             PathInput = CurrentPath;
             Notice?.Invoke($"Pasta não encontrada: {path}", true);
@@ -375,7 +393,7 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
 
     public Task RefreshAsync() => NavigateAsync(CurrentPath);
 
-    public Task UpAsync() => NavigateAsync(RemotePath.Parent(CurrentPath));
+    public Task UpAsync() => NavigateAsync(Paths.Parent(CurrentPath));
 
     public Task HomeAsync() => _fs is null ? EnsureConnectedAsync() : NavigateAsync(_fs.HomeDirectory);
 
@@ -397,10 +415,37 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
         return false;
     }
 
-    public void ChangeTerminalDirectory(string path) => _sendToTerminal($"cd {RemotePath.ShellQuote(path)}\r");
+    public void ChangeTerminalDirectory(string path)
+    {
+        if (!IsLocal)
+        {
+            _sendToTerminal($"cd {RemotePath.ShellQuote(path)}\r");
+        }
+        else if (Session.LocalShell == LocalShellKind.Cmd)
+        {
+            _sendToTerminal($"cd /d \"{path}\"\r");
+        }
+        else if (CanChangeTerminalDirectory)
+        {
+            _sendToTerminal($"Set-Location -LiteralPath {PowerShellQuote(path)}\r");
+        }
+    }
 
     /// <summary>Mostra as últimas linhas do arquivo e acompanha as novas (Ctrl+C para parar).</summary>
-    public void FollowInTerminal(string path) => _sendToTerminal($"tail -n 200 -f {RemotePath.ShellQuote(path)}\r");
+    public void FollowInTerminal(string path)
+    {
+        if (!IsLocal)
+        {
+            _sendToTerminal($"tail -n 200 -f {RemotePath.ShellQuote(path)}\r");
+        }
+        else if (CanFollowInTerminal)
+        {
+            _sendToTerminal($"Get-Content -LiteralPath {PowerShellQuote(path)} -Tail 200 -Wait\r");
+        }
+    }
+
+    /// <summary>Entre aspas simples do PowerShell (nada dentro é interpretado; a aspa simples é dobrada).</summary>
+    public static string PowerShellQuote(string text) => "'" + text.Replace("'", "''") + "'";
 
     public IReadOnlyList<string> ExistingNames(IEnumerable<string> names, string targetDirectory)
     {
@@ -413,18 +458,49 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
         return names.Where(existing.Contains).ToList();
     }
 
-    public async Task CreateFolderAsync(string name) =>
-        await RunAsync($"Pasta \"{name}\" criada.", fs => fs.CreateDirectoryAsync(RemotePath.Combine(CurrentPath, name), CancellationToken.None));
+    /// <summary>No Windows o nome não pode levar barras nem os outros caracteres reservados (nem sair da pasta).</summary>
+    private bool ValidName(string name)
+    {
+        if (!IsLocal || (name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.Trim('.', ' ').Length > 0))
+        {
+            return true;
+        }
 
-    public async Task CreateFileAsync(string name) =>
-        await RunAsync($"Arquivo \"{name}\" criado.", fs => fs.CreateEmptyFileAsync(RemotePath.Combine(CurrentPath, name), CancellationToken.None));
+        Notice?.Invoke("Nome inválido: não pode conter \\ / : * ? \" < > |", true);
+        return false;
+    }
+
+    public async Task CreateFolderAsync(string name)
+    {
+        if (ValidName(name))
+        {
+            await CreateFolderCoreAsync(name);
+        }
+    }
+
+    public async Task CreateFileAsync(string name)
+    {
+        if (ValidName(name))
+        {
+            await CreateFileCoreAsync(name);
+        }
+    }
+
+    private async Task CreateFolderCoreAsync(string name) =>
+        await RunAsync($"Pasta \"{name}\" criada.", fs => fs.CreateDirectoryAsync(Paths.Combine(CurrentPath, name), CancellationToken.None));
+
+    private async Task CreateFileCoreAsync(string name) =>
+        await RunAsync($"Arquivo \"{name}\" criado.", fs => fs.CreateEmptyFileAsync(Paths.Combine(CurrentPath, name), CancellationToken.None));
 
     public async Task RenameAsync(RemoteEntryViewModel item, string newName) =>
         await RunAsync($"Renomeado para \"{newName}\".", fs =>
-            fs.RenameAsync(item.Entry.FullPath, RemotePath.Combine(RemotePath.Parent(item.Entry.FullPath), newName), CancellationToken.None));
+            fs.RenameAsync(item.Entry.FullPath, Paths.Combine(Paths.Parent(item.Entry.FullPath), newName), CancellationToken.None));
 
     public async Task DeleteAsync(IReadOnlyList<RemoteEntryViewModel> items) =>
-        await RunAsync(items.Count == 1 ? $"\"{items[0].Name}\" excluído." : $"{items.Count} itens excluídos.", async fs =>
+        await RunAsync(
+            IsLocal
+                ? items.Count == 1 ? $"\"{items[0].Name}\" foi para a Lixeira." : $"{items.Count} itens foram para a Lixeira."
+                : items.Count == 1 ? $"\"{items[0].Name}\" excluído." : $"{items.Count} itens excluídos.", async fs =>
         {
             foreach (var item in items)
             {
@@ -441,14 +517,14 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
             {
                 var files = Directory.EnumerateFiles(local, "*", SearchOption.AllDirectories).ToList();
                 var total = files.Sum(f => new FileInfo(f).Length);
-                var remoteRoot = RemotePath.Combine(targetDirectory, Path.GetFileName(local.TrimEnd('\\')));
+                var remoteRoot = Paths.Combine(targetDirectory, Path.GetFileName(local.TrimEnd('\\')));
                 _transfers.Enqueue(Path.GetFileName(local.TrimEnd('\\')) + "/", upload: true, total, async item =>
                 {
                     var fs = await GetFileSystemAsync();
                     await EnsureRemoteDirectoryAsync(fs, remoteRoot, item.Token);
                     foreach (var dir in Directory.EnumerateDirectories(local, "*", SearchOption.AllDirectories))
                     {
-                        await EnsureRemoteDirectoryAsync(fs, RemotePath.Combine(remoteRoot, ToRemoteRelative(local, dir)), item.Token);
+                        await EnsureRemoteDirectoryAsync(fs, Paths.Combine(remoteRoot, ToRemoteRelative(local, dir)), item.Token);
                     }
 
                     long baseline = 0;
@@ -456,7 +532,7 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
                     {
                         var size = new FileInfo(file).Length;
                         var start = baseline;
-                        var target = RemotePath.Combine(remoteRoot, ToRemoteRelative(local, file));
+                        var target = Paths.Combine(remoteRoot, ToRemoteRelative(local, file));
                         // Retomada: arquivos que já chegaram inteiros não são enviados de novo.
                         if (item.Attempt > 1 && await SameRemoteSizeAsync(fs, target, size, item.Token))
                         {
@@ -476,7 +552,7 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
                 _transfers.Enqueue(name, upload: true, new FileInfo(local).Length, async item =>
                 {
                     var fs = await GetFileSystemAsync();
-                    await fs.UploadFileAsync(local, RemotePath.Combine(targetDirectory, name), new CallbackProgress(item.SetDone), item.Token);
+                    await fs.UploadFileAsync(local, Paths.Combine(targetDirectory, name), new CallbackProgress(item.SetDone), item.Token);
                 }, Session.Name);
             }
         }
@@ -531,7 +607,7 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
         }
     }
 
-    private static async Task<bool> SameRemoteSizeAsync(RemoteFileSystem fs, string path, long size, CancellationToken ct)
+    private static async Task<bool> SameRemoteSizeAsync(IFileStore fs, string path, long size, CancellationToken ct)
     {
         try
         {
@@ -567,7 +643,7 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
     private async Task ConnectCoreAsync()
     {
         State = FilesState.Connecting;
-        Message = "Abrindo SFTP...";
+        Message = IsLocal ? "Abrindo..." : "Abrindo SFTP...";
         try
         {
             _fs?.Dispose();
@@ -606,7 +682,7 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task RunAsync(string success, Func<RemoteFileSystem, Task> action)
+    private async Task RunAsync(string success, Func<IFileStore, Task> action)
     {
         try
         {
@@ -614,13 +690,17 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
             await action(fs);
             Notice?.Invoke(success, false);
         }
-        catch (SftpPermissionDeniedException)
+        catch (Exception ex) when (ex is SftpPermissionDeniedException or UnauthorizedAccessException)
         {
-            Notice?.Invoke("Sem permissão para esta operação no servidor.", true);
+            Notice?.Invoke(IsLocal ? "Sem permissão para esta operação." : "Sem permissão para esta operação no servidor.", true);
+        }
+        catch (OperationCanceledException)
+        {
+            // a pessoa cancelou na caixa do Windows (Lixeira)
         }
         catch (Exception ex)
         {
-            Log.Error("Operação SFTP", ex);
+            Log.Error(IsLocal ? "Operação em arquivos locais" : "Operação SFTP", ex);
             Notice?.Invoke(ex.Message, true);
         }
 
@@ -656,7 +736,9 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
         {
             if (!_rows.TryGetValue(entry, out var row))
             {
-                row = new RemoteEntryViewModel(entry, _users.GetValueOrDefault(entry.UserId), _groups.GetValueOrDefault(entry.GroupId));
+                row = IsLocal
+                    ? new RemoteEntryViewModel(entry, "", "", local: true)
+                    : new RemoteEntryViewModel(entry, _users.GetValueOrDefault(entry.UserId), _groups.GetValueOrDefault(entry.GroupId));
                 _rows[entry] = row;
             }
 
@@ -674,7 +756,7 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
     private string GroupOf(RemoteEntry e) => _groups.GetValueOrDefault(e.GroupId) ?? e.GroupId.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Nomes de dono e grupo (uma vez por conexão, em segundo plano); a lista é redesenhada com eles.</summary>
-    private async Task LoadAccountNamesAsync(RemoteFileSystem fs)
+    private async Task LoadAccountNamesAsync(IFileStore fs)
     {
         try
         {
@@ -731,7 +813,7 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
 
     private Action<TransferItem>? _pendingRefresh;
 
-    private static async Task EnsureRemoteDirectoryAsync(RemoteFileSystem fs, string path, CancellationToken ct)
+    private static async Task EnsureRemoteDirectoryAsync(IFileStore fs, string path, CancellationToken ct)
     {
         if (!await fs.ExistsAsync(path, ct))
         {
@@ -739,7 +821,7 @@ public sealed partial class RemoteFilesViewModel : ObservableObject, IDisposable
         }
     }
 
-    private static async Task CollectAsync(RemoteFileSystem fs, string remoteDir, string localDir, List<(RemoteEntry, string)> files, CancellationToken ct)
+    private static async Task CollectAsync(IFileStore fs, string remoteDir, string localDir, List<(RemoteEntry, string)> files, CancellationToken ct)
     {
         Directory.CreateDirectory(localDir);
         foreach (var child in await fs.ListAsync(remoteDir, ct))

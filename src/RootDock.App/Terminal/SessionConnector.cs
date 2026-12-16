@@ -47,13 +47,17 @@ public sealed class SessionConnector
 
     public async Task<ITerminalConnection> ConnectAsync(
         SessionEntry entry, int columns, int rows, ITerminalPrompter terminal, CancellationToken ct,
-        SshCredentials? reuse = null, IReadOnlyList<SshHop>? reuseJumps = null)
+        SshCredentials? reuse = null, IReadOnlyList<SshHop>? reuseJumps = null, LocalShellTracker? localShell = null)
     {
         if (entry.Kind == SessionKind.LocalShell)
         {
             var shell = LocalShells.Resolve(entry.LocalShell ?? LocalShellKind.PowerShell)
                 ?? throw new InvalidOperationException("Este shell não está instalado nesta máquina.");
-            var local = new ConPtyConnection(shell.CommandLine);
+            // PowerShell: abre já com a integração (pasta atual e fim de cada comando), para o painel
+            // de arquivos e o assistente acompanharem este terminal.
+            var local = localShell is not null && PowerShellIntegration.Supports(shell.Kind)
+                ? new ConPtyConnection($"{shell.CommandLine} {PowerShellIntegration.Arguments}", null, localShell.Environment)
+                : new ConPtyConnection(shell.CommandLine);
             await local.ConnectAsync(columns, rows, ct);
             return local;
         }

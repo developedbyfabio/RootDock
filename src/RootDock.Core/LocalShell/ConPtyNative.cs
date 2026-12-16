@@ -7,6 +7,7 @@ namespace RootDock.Core.LocalShell;
 internal static class ConPtyNative
 {
     public const uint ExtendedStartupInfoPresent = 0x00080000;
+    public const uint CreateUnicodeEnvironment = 0x00000400;
     public const int StartfUseStdHandles = 0x00000100;
     public const uint Infinite = 0xFFFFFFFF;
     public static readonly IntPtr ProcThreadAttributePseudoConsole = (IntPtr)0x00020016;
@@ -84,6 +85,10 @@ internal static class ConPtyNative
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern void DeleteProcThreadAttributeList(IntPtr lpAttributeList);
+
+    /// <summary>Com rotina nula: liga (true) ou desliga (false) o "ignorar Ctrl+C" deste processo, que os filhos herdam.</summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool SetConsoleCtrlHandler(IntPtr handlerRoutine, bool add);
 
     [DllImport("kernel32.dll", EntryPoint = "CreateProcessW", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern bool CreateProcess(

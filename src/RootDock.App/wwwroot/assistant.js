@@ -1,4 +1,4 @@
-// Assistente: a conversa com a IA que age na sessão SSH em foco.
+// Assistente: a conversa com a IA que age na sessão SSH em foco (ou neste computador, numa aba de terminal local).
 // Esta página só desenha; quem fala com o provedor e executa as ferramentas é o aplicativo.
 (() => {
   'use strict';
@@ -1482,6 +1482,42 @@
     $('provider').textContent = current.label.replace(/\s*\(.*\)$/, '') + (model ? ' · ' + model : '');
   }
 
+  // Tela inicial e campo de mensagem falam do lugar em que a IA age: o servidor da aba SSH ou,
+  // numa aba de terminal local, este computador.
+  const places = {
+    server: {
+      title: 'Como posso ajudar neste servidor?',
+      text: 'Cada aba SSH tem a sua conversa. Nesta, eu ajo no servidor desta aba: rodo comandos, leio o que está no terminal e edito arquivos.',
+      placeholder: 'Peça algo sobre o servidor em foco (Ctrl+V cola um print)',
+      examples: [
+        'Por que este servidor está lento? Investigue CPU, memória e disco.',
+        'Veja o erro que acabou de aparecer no terminal e me diga a causa.',
+        'Quais serviços falharam desde o último boot?',
+      ],
+    },
+    local: {
+      title: 'Como posso ajudar neste computador?',
+      text: 'Esta aba é um terminal local: aqui eu ajo neste computador. Rodo comandos do PowerShell, leio o que está no terminal e edito arquivos.',
+      placeholder: 'Peça algo sobre este computador (Ctrl+V cola um print)',
+      examples: [
+        'O que está ocupando mais espaço na pasta atual?',
+        'Veja o erro que acabou de aparecer no terminal e me diga a causa.',
+        'Quais programas estão usando mais memória agora?',
+      ],
+    },
+  };
+  let place = 'server';
+  function applyPlace(local) {
+    const next = local ? 'local' : 'server';
+    if (next === place) return;
+    place = next;
+    const texts = places[next];
+    $('welcome-title').textContent = texts.title;
+    $('welcome-text').textContent = texts.text;
+    input.placeholder = texts.placeholder;
+    document.querySelectorAll('.example').forEach((button, i) => { if (texts.examples[i]) button.textContent = texts.examples[i]; });
+  }
+
   function applyState(next) {
     // A sessão em foco mudou (abriu, fechou ou trocou de aba) com as configurações abertas: as regras
     // e anotações mostradas são as do servidor, então pede as do novo.
@@ -1495,6 +1531,7 @@
       ? next.target.label + ' · ' + next.target.name + (next.target.production ? ' · PRODUÇÃO' : '')
       : next.targetHint || '';
     target.title = target.textContent;
+    applyPlace(!!(next.target && next.target.local));
 
     $('show-terminal').setAttribute('aria-pressed', next.showInTerminal ? 'true' : 'false');
     modeBox.value = next.mode;

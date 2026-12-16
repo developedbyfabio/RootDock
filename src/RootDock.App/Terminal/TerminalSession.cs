@@ -88,10 +88,21 @@ public sealed class TerminalSession : IDisposable, ITerminalPrompter
     /// <summary>Estado do servidor (só SSH). Criado na primeira conexão.</summary>
     public ServerStatusViewModel? ServerStatus { get; private set; }
 
-    /// <summary>Arquivos do servidor (só SSH). O SFTP abre quando o painel é exibido.</summary>
+    /// <summary>
+    /// Arquivos da aba: os do servidor numa sessão SSH (o SFTP abre quando o painel é exibido) ou
+    /// os deste computador num terminal local.
+    /// </summary>
     public RemoteFilesViewModel? Files { get; private set; }
 
     public bool IsSsh => Entry.Kind == SessionKind.Ssh;
+
+    /// <summary>Terminal deste computador (PowerShell, Prompt de Comando, WSL, Git Bash).</summary>
+    public bool IsLocalShell => Entry.Kind == SessionKind.LocalShell;
+
+    public LocalShellKind LocalShellKind => Entry.LocalShell ?? LocalShellKind.PowerShell;
+
+    /// <summary>Integração com o PowerShell desta aba (null nos outros shells, ou se não deu para preparar).</summary>
+    public LocalShellTracker? LocalShell { get; private set; }
 
     /// <summary>Cliente SSH conectado deste terminal (para comandos à parte, como instalar a chave).</summary>
     public Renci.SshNet.SshClient? SshClient => _ssh?.Client;
@@ -345,6 +356,7 @@ public sealed class TerminalSession : IDisposable, ITerminalPrompter
         _connectCts?.Cancel();
         _flow.Set();
         DetachConnection();
+        LocalShell?.Dispose();
         if (Files is not null)
         {
             _workspace.Services?.Editor.Forget(Files);
@@ -367,7 +379,12 @@ public sealed class TerminalSession : IDisposable, ITerminalPrompter
         var rows = _rows;
         try
         {
-            var connection = await _connector.ConnectAsync(Entry, columns, rows, this, _connectCts.Token, ReuseCredentials, ReuseJumps);
+            if (IsLocalShell)
+            {
+                PrepareLocalShell();
+            }
+
+            var connection = await _connector.ConnectAsync(Entry, columns, rows, this, _connectCts.Token, ReuseCredentials, ReuseJumps, LocalShell);
             if (_disposed)
             {
                 connection.Dispose();
@@ -392,6 +409,10 @@ public sealed class TerminalSession : IDisposable, ITerminalPrompter
             if (connection is SshTerminalConnection ssh)
             {
                 StartRemoteFeatures(ssh);
+            }
+            else if (IsLocalShell)
+            {
+                StartLocalFeatures();
             }
 
             SetState(TerminalState.Connected);
@@ -476,6 +497,46 @@ public sealed class TerminalSession : IDisposable, ITerminalPrompter
         WriteText($"\r\n{Yellow}● Sessão encerrada{detail}{Reset}\r\n{Dim}Pressione Enter para reconectar.{Reset}\r\n");
         _workspace.Dispatcher.BeginInvoke(StopRemoteFeatures);
         SetState(TerminalState.Closed);
+    }
+
+    /// <summary>Shell novo (abrir ou reabrir a aba): a integração recomeça do zero, com arquivo próprio.</summary>
+    private void PrepareLocalShell()
+    {
+        LocalShell?.Dispose();
+        LocalShell = null;
+        TerminalDirectory = null;
+        if (!Core.LocalShell.PowerShellIntegration.Supports(LocalShellKind) || LocalShellTracker.Create() is not { } tracker)
+        {
+            return;
+        }
+
+        tracker.Changed += state => _workspace.Dispatcher.BeginInvoke(() =>
+        {
+            if (!ReferenceEquals(LocalShell, tracker) || _disposed)
+            {
+                return;
+            }
+
+            TerminalDirectory = state.Directory;
+            Files?.OnTerminalDirectory(state.Directory);
+        });
+        LocalShell = tracker;
+    }
+
+    /// <summary>Terminal local aberto: o painel "Arquivos" mostra as pastas deste computador.</summary>
+    private void StartLocalFeatures()
+    {
+        // WSL é outro sistema de arquivos (o do Linux): os caminhos do Windows não valem lá.
+        if (LocalShellKind == LocalShellKind.Wsl || _workspace.Services is not { } services)
+        {
+            return;
+        }
+
+        if (Files is null)
+        {
+            Files = new RemoteFilesViewModel(Entry, _ => Task.FromResult<IFileStore>(new LocalFileSystem()), Type, services.Transfers);
+            Files.Notice += services.Notify;
+        }
     }
 
     private void StartRemoteFeatures(SshTerminalConnection ssh)
@@ -587,12 +648,12 @@ public sealed class TerminalSession : IDisposable, ITerminalPrompter
         Files?.Disconnect("Sessão desconectada. Pressione Enter no terminal para reconectar.");
     }
 
-    private Task<RemoteFileSystem> ConnectSftpAsync(CancellationToken ct)
+    private Task<IFileStore> ConnectSftpAsync(CancellationToken ct)
     {
         var ssh = _ssh ?? throw new InvalidOperationException("Sessão desconectada.");
         // Fora da thread de interface: a verificação da chave do servidor pode abrir um diálogo.
         // Com bastion, o SFTP passa pelo mesmo túnel do terminal (a chave é verificada pelo nome real).
-        return Task.Run(() => RemoteFileSystem.ConnectAsync(
+        return Task.Run(async () => (IFileStore)await RemoteFileSystem.ConnectAsync(
             ssh.Host, ssh.Port, ssh.Credentials, ssh.KnownHosts, ssh.Interaction, ct, ssh.ConnectHost, ssh.ConnectPort), ct);
     }
 

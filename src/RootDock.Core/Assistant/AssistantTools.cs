@@ -20,6 +20,12 @@ public interface IAssistantHost
     /// <summary>Ex.: "root@10.0.0.7 (api)".</summary>
     string Label { get; }
 
+    /// <summary>
+    /// As ferramentas agem neste computador (aba de terminal local), e não num servidor: os caminhos
+    /// são do Windows e as buscas são feitas pelo próprio RootDock, sem grep, find nem awk.
+    /// </summary>
+    bool IsLocal => false;
+
     /// <summary>Pasta atual do terminal visível, quando conhecida.</summary>
     string? TerminalDirectory { get; }
 
@@ -465,6 +471,12 @@ public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IA
         var path = AbsolutePath(input);
         var pattern = Required(input, "pattern");
         var ignoreCase = input.TryGetProperty("ignore_case", out var flag) && flag.ValueKind == JsonValueKind.True;
+        if (host.IsLocal)
+        {
+            var found = await Task.Run(() => LocalFileSearch.Search(pattern, path, Text(input, "glob"), ignoreCase, SkippedDirectories, MaxMatches + 1, ct), ct).ConfigureAwait(false);
+            return Listing(string.Join('\n', found), "Nenhuma ocorrência.", "ocorrências; refine o padrão, a pasta ou o glob para ver o resto");
+        }
+
         var include = Text(input, "glob") is { Length: > 0 } glob ? " --include=" + RemotePath.ShellQuote(glob) : "";
         var skip = string.Concat(SkippedDirectories.Select(d => " --exclude-dir=" + d));
         var command = $"grep -rnI{(ignoreCase ? "i" : "")} -E{skip}{include} -e {RemotePath.ShellQuote(pattern)} -- {RemotePath.ShellQuote(path)} 2>/dev/null | cut -c1-400 | head -n {MaxMatches + 1}";
@@ -476,6 +488,12 @@ public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IA
     {
         var path = AbsolutePath(input);
         var pattern = Required(input, "pattern");
+        if (host.IsLocal)
+        {
+            var found = await Task.Run(() => LocalFileSearch.Find(pattern, path, SkippedDirectories, MaxMatches + 1, ct), ct).ConfigureAwait(false);
+            return Listing(string.Join('\n', found), "Nenhum arquivo com esse nome.", "arquivos; refine o nome ou a pasta para ver o resto");
+        }
+
         var test = pattern.Contains('/', StringComparison.Ordinal) ? "-path " + RemotePath.ShellQuote("*" + pattern.TrimStart('/')) : "-name " + RemotePath.ShellQuote(pattern);
         var skip = string.Join(" -o ", SkippedDirectories.Select(d => "-name " + d));
         var command = $"find {RemotePath.ShellQuote(path)} \\( {skip} \\) -prune -o -type f {test} -print 2>/dev/null | head -n {MaxMatches + 1}";
@@ -556,6 +574,14 @@ public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IA
         var offset = Math.Max(1, Number(input, "offset") ?? 1);
         var limit = Math.Clamp(Number(input, "limit") ?? 400, 1, 2000);
         var end = offset + limit - 1;
+        if (host.IsLocal)
+        {
+            var lines = await Task.Run(() => LocalFileSearch.ReadLines(path, offset, limit, MaxLineChars), ct).ConfigureAwait(false);
+            return lines.Length == 0
+                ? $"O arquivo não tem a linha {offset}."
+                : Clip(lines) + $"[arquivo grande: mostradas as linhas {offset} a {end}; continue com offset {end + 1}, ou use search_files para ir direto ao trecho]";
+        }
+
         var command = $"awk 'NR>={offset} && NR<={end} {{ printf \"%d\\t%s\\n\", NR, substr($0, 1, {MaxLineChars}) }} NR>{end} {{ exit }}' {RemotePath.ShellQuote(path)}";
         var result = await host.QueryAsync(command, TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
         if (result.ExitCode != 0 && result.Output.Length == 0)
@@ -636,7 +662,8 @@ public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IA
         }
         else
         {
-            bytes = TextFile.Encode(content.Replace("\r\n", "\n"), TextFile.Utf8, bom: false);
+            // Arquivo novo: fim de linha do sistema onde ele fica (CRLF no Windows; um .bat só com LF falha).
+            bytes = TextFile.Encode(WithLineEnding(content, host.IsLocal ? "CRLF" : "LF"), TextFile.Utf8, bom: false);
             host.BeforeChange(path, null);
         }
 
@@ -737,10 +764,25 @@ public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IA
         return count;
     }
 
-    private static string AbsolutePath(JsonElement input)
+    private string AbsolutePath(JsonElement input)
     {
         var path = Required(input, "path");
-        return path.StartsWith('/') ? path : throw new ToolInputException("path precisa ser um caminho absoluto (começando com /).");
+        if (!host.IsLocal)
+        {
+            return path.StartsWith('/') ? path : throw new ToolInputException("path precisa ser um caminho absoluto (começando com /).");
+        }
+
+        try
+        {
+            // Aceita "C:/pasta/arquivo" e devolve no formato do Windows, sem ".." no meio.
+            return Path.IsPathFullyQualified(path)
+                ? Path.GetFullPath(path)
+                : throw new ToolInputException("path precisa ser um caminho absoluto do Windows (ex.: C:\\pasta\\arquivo.txt).");
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new ToolInputException("path não é um caminho válido do Windows: " + ex.Message);
+        }
     }
 
     private static string Required(JsonElement input, string name, bool allowEmpty = false)

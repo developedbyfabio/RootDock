@@ -13,7 +13,7 @@ public static class RemoteDragList
     public const int MaxDepth = 32;
     private const int MaxPathChars = 259;
 
-    public static async Task<VirtualFileList> BuildAsync(RemoteFileSystem fs, IReadOnlyList<RemoteEntry> entries, CancellationToken ct)
+    public static async Task<VirtualFileList> BuildAsync(IFileStore fs, IReadOnlyList<RemoteEntry> entries, CancellationToken ct)
     {
         var scan = new Scan(fs, ct);
         foreach (var entry in entries)
@@ -24,7 +24,7 @@ public static class RemoteDragList
         return new VirtualFileList(scan.Files, scan.Warning());
     }
 
-    private sealed class Scan(RemoteFileSystem fs, CancellationToken ct)
+    private sealed class Scan(IFileStore fs, CancellationToken ct)
     {
         public List<VirtualFile> Files { get; } = [];
 

@@ -110,7 +110,7 @@ public sealed class RemoteEditService : IDisposable
 
     private async Task UploadAsync(EditSession s)
     {
-        var name = RemotePath.Name(s.RemotePath);
+        var name = s.Files.Paths.Name(s.RemotePath);
         var hash = Hash(s.LocalPath);
         if (hash is null || hash == s.LastHash)
         {
@@ -140,7 +140,7 @@ public sealed class RemoteEditService : IDisposable
             s.LastHash = hash;
             s.RemoteModified = (await fs.GetAsync(s.RemotePath, CancellationToken.None)).Modified;
             _notice($"✓ {name} enviado ao servidor ({DateTime.Now:HH:mm:ss})", false);
-            if (RemotePath.Parent(s.RemotePath) == s.Files.CurrentPath)
+            if (s.Files.Paths.Parent(s.RemotePath) == s.Files.CurrentPath)
             {
                 _ = s.Files.RefreshAsync();
             }

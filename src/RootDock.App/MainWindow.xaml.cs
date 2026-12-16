@@ -1072,8 +1072,9 @@ public partial class MainWindow : FluentWindow
         ServerBar.DataContext = session?.ServerStatus;
         ServerBar.Visibility = session?.ServerStatus is not null ? Visibility.Visible : Visibility.Collapsed;
         SummaryText.Visibility = session?.ServerStatus is null ? Visibility.Visible : Visibility.Collapsed;
-        if (session is null || session.IsSsh)
+        if (session is null || session.IsSsh || session.Files is not null)
         {
+            // SSH: os arquivos do servidor. Terminal local: os deste computador, na pasta do shell.
             FilesView.DataContext = session?.Files;
         }
         else if (FilesView.DataContext is RemoteFilesViewModel shown && !_workspace.Sessions.Any(s => s.Files == shown))
@@ -1091,9 +1092,9 @@ public partial class MainWindow : FluentWindow
         var context = session?.Entry.Name ?? remoteDesktop?.Name;
         Title = string.IsNullOrWhiteSpace(context) ? "RootDock" : $"{context} — RootDock";
 
-        if (session is { IsSsh: true, State: TerminalState.Connected, Files: not null } && _autoSwitchedToFiles.Add(session.Id))
+        if (session is { State: TerminalState.Connected, Files: not null } && (session.IsSsh || session.IsLocalShell) && _autoSwitchedToFiles.Add(session.Id))
         {
-            // Como no MobaXterm: ao conectar, mostra os arquivos do servidor.
+            // Como no MobaXterm: ao conectar, mostra os arquivos do servidor (ou, no terminal local, os da pasta do shell).
             FilesTab.IsChecked = true;
         }
         else if (session is null && _workspace.ActivePaneId is null && FilesTab.IsChecked == true)

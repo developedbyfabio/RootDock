@@ -17,7 +17,10 @@ public sealed record RemoteEntry(
     int UserId,
     int GroupId)
 {
-    public bool IsHidden => Name.StartsWith('.');
+    /// <summary>Marcado como oculto pelo sistema de arquivos (atributo do Windows).</summary>
+    public bool Hidden { get; init; }
+
+    public bool IsHidden => Hidden || Name.StartsWith('.');
 }
 
 /// <summary>
@@ -25,7 +28,7 @@ public sealed record RemoteEntry(
 /// Fechar (<see cref="Dispose"/>) cancela o que estiver em andamento e só descarta o cliente
 /// depois da última operação terminar, sempre fora da thread de quem chamou.
 /// </summary>
-public sealed class RemoteFileSystem : IFileTransport
+public sealed class RemoteFileSystem : IFileStore
 {
     private readonly SftpClient _client;
     private readonly List<IDisposable> _owned;
@@ -44,6 +47,8 @@ public sealed class RemoteFileSystem : IFileTransport
     public string HomeDirectory { get; }
 
     public string Protocol => "SFTP";
+
+    public PathStyle Paths => PathStyle.Posix;
 
     public bool IsConnected
     {
