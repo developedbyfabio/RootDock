@@ -34,7 +34,7 @@ public sealed partial class AssistantService
     private static string PeerName(Target target) => target.Entry.Name;
 
     private static string PeerPlace(Target target) =>
-        target.Db is { } database ? $"banco de dados {database.Dialect.Name} em {(database.Entry.DatabaseEngine == RootDock.Core.Database.DbEngine.Sqlite ? Path.GetFileName(database.Entry.Host) : database.Entry.Host)}"
+        target.Db is { } database ? $"banco de dados {database.Dialect.Name} em {(database.Entry.DatabaseEngine == RootDock.Core.Database.DbEngine.Sqlite ? System.IO.Path.GetFileName(database.Entry.Host) : database.Entry.Host)}"
         : target.IsLocalShell ? "terminal local, neste computador"
         : $"SSH {target.Terminal!.SshUsername}@{target.Entry.Host}:{target.Entry.Port}";
 
