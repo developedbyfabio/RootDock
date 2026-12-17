@@ -93,7 +93,7 @@
                     <ComboBox Grid.Column="1" x:Name="FontBox" SelectionChanged="OnChanged" />
 
                     <TextBlock Grid.Row="1" Text="Tamanho" Style="{StaticResource Label}" Margin="0,10,12,0" />
-                    <ui:NumberBox Grid.Row="1" Grid.Column="1" x:Name="SizeBox" Minimum="8" Maximum="32" SpinButtonPlacementMode="Inline"
+                    <ui:NumberBox Grid.Row="1" Grid.Column="1" x:Name="SizeBox" Minimum="8" Maximum="32" SpinButtonPlacementMode="Inline" ClearButtonEnabled="False"
                                   Width="140" HorizontalAlignment="Left" Margin="0,10,0,0" />
 
                     <TextBlock Grid.Row="2" Text="Espaço entre linhas" Style="{StaticResource Label}" Margin="0,10,12,0" TextWrapping="Wrap" />
@@ -157,7 +157,7 @@
                     <TextBlock Text="Depois de" Style="{StaticResource Label}" />
                     <WrapPanel Grid.Column="1">
                         <ui:NumberBox x:Name="SaverMinutesBox" Minimum="1" Maximum="240" MaxDecimalPlaces="0" SmallChange="1" LargeChange="5"
-                                      SpinButtonPlacementMode="Inline" Width="130" Margin="0,0,10,0" />
+                                      SpinButtonPlacementMode="Inline" ClearButtonEnabled="False" Width="130" Margin="0,0,10,0" />
                         <TextBlock Text="minutos sem uso" VerticalAlignment="Center" />
                     </WrapPanel>
 

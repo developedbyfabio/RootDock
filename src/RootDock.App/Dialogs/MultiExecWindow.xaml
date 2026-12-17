@@ -111,14 +111,14 @@
                 <!-- Opções -->
                 <WrapPanel Grid.Row="2" Margin="0,10,0,0" VerticalAlignment="Center">
                     <TextBlock Text="Ao mesmo tempo" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ui:NumberBox x:Name="ConcurrencyBox" Minimum="1" Maximum="50" Value="5" Width="118" SpinButtonPlacementMode="Inline" Margin="0,0,16,0"
+                    <ui:NumberBox x:Name="ConcurrencyBox" Minimum="1" Maximum="50" Value="5" Width="118" SpinButtonPlacementMode="Inline" ClearButtonEnabled="False" Margin="0,0,16,0"
                                   ToolTip="Quantos servidores executam juntos (lotes)" />
                     <TextBlock Text="Intervalo" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ui:NumberBox x:Name="IntervalBox" Minimum="0" Maximum="3600" Value="0" Width="118" SpinButtonPlacementMode="Inline" Margin="0,0,4,0"
+                    <ui:NumberBox x:Name="IntervalBox" Minimum="0" Maximum="3600" Value="0" Width="118" SpinButtonPlacementMode="Inline" ClearButtonEnabled="False" Margin="0,0,4,0"
                                   ToolTip="Segundos entre o início de um servidor e o do próximo (deploy escalonado)" />
                     <TextBlock Text="s" VerticalAlignment="Center" Margin="0,0,16,0" />
                     <TextBlock Text="Tempo limite" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ui:NumberBox x:Name="TimeoutBox" Minimum="5" Maximum="86400" Value="120" Width="136" SpinButtonPlacementMode="Inline" Margin="0,0,4,0"
+                    <ui:NumberBox x:Name="TimeoutBox" Minimum="5" Maximum="86400" Value="120" Width="136" SpinButtonPlacementMode="Inline" ClearButtonEnabled="False" Margin="0,0,4,0"
                                   ToolTip="Segundos: passou disso, o comando é interrompido naquele servidor" />
                     <TextBlock Text="s" VerticalAlignment="Center" Margin="0,0,16,0" />
                     <CheckBox x:Name="StopOnErrorBox" Content="Parar no primeiro erro" VerticalAlignment="Center"

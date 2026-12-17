@@ -140,6 +140,9 @@ public sealed class DbService
     /// <summary>Põe um comando no editor da aba (no fim do script) e, se pedido, roda.</summary>
     public void Insert(DbTab tab, string sql, bool run) => _workspace.Send(new { type = "dbInsert", id = tab.Id, text = sql, run });
 
+    /// <summary>Troca o banco (ou schema) em uso na aba, sem escrever nada no script nem na saída.</summary>
+    public void Use(DbTab tab, string space) => _ = UseAsync(tab, space);
+
     /// <summary>Roda na aba e mostra o resultado na grade, sem mexer no script do editor (itens da árvore: sessões, variáveis...).</summary>
     public void Show(DbTab tab, string sql) => _ = RunAsync(tab, sql, -1, DefaultLimit, detached: true);
 
@@ -221,6 +224,12 @@ public sealed class DbService
             case "dbCancel":
                 tab.Running?.Cancel();
                 tab.Client?.Cancel();
+                break;
+            case "dbUse":
+                Use(tab, Text(msg, "name"));
+                break;
+            case "dbSpaces":
+                _ = PostSpacesAsync(tab);
                 break;
             case "dbCommit":
                 _ = EndTransactionAsync(tab, commit: true);
@@ -345,6 +354,7 @@ public sealed class DbService
                     return;
                 }
 
+                await RestoreSpaceAsync(tab, client);
                 tab.Client = client;
                 tab.Endpoint = endpoint;
                 tab.User = credentials.Username.Length > 0 ? credentials.Username : engine == DbEngine.Sqlite ? "arquivo" : Environment.UserName;
@@ -617,11 +627,60 @@ public sealed class DbService
                 PostState(tab, null);
                 if (refresh)
                 {
+                    RememberSpace(tab);
                     Changed?.Invoke(tab);
                     _ = PostSchemaAsync(tab);
                 }
             }
         }
+    }
+
+    private async Task UseAsync(DbTab tab, string space)
+    {
+        if (space.Length == 0 || tab.Client is not { } client || tab.State != DbTabState.Connected || client.CurrentDatabase == space
+            || tab.Dialect.UseSql(space) is not { } use)
+        {
+            return;
+        }
+
+        if (tab.Running is not null)
+        {
+            _notify($"Espere o comando em andamento terminar para trocar de {tab.Dialect.Space}.", true);
+            return;
+        }
+
+        using var running = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        tab.Running = running; // nada mais roda na aba no meio da troca
+        try
+        {
+            await client.RunAsync(use, 1, running.Token);
+        }
+        catch (DbException ex)
+        {
+            _notify($"Não foi possível usar o {tab.Dialect.Space} \"{space}\": {client.Dialect.Describe(ex)}", true);
+        }
+        catch (OperationCanceledException)
+        {
+            _notify($"O banco demorou demais para trocar de {tab.Dialect.Space}.", true);
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException or ObjectDisposedException)
+        {
+            // a conexão caiu: tratado logo abaixo
+        }
+        finally
+        {
+            tab.Running = null;
+        }
+
+        if (!client.IsOpen && tab.State == DbTabState.Connected)
+        {
+            Fail(tab, "A conexão com o banco caiu.");
+            return;
+        }
+
+        RememberSpace(tab);
+        PostState(tab, null);
+        Changed?.Invoke(tab);
     }
 
     private void Result(DbTab tab, string run, int index, SqlStatement statement, DbResult? result, string? error, StringBuilder log)
@@ -963,6 +1022,8 @@ public sealed class DbService
         {
             var reader = await ReadOnlyAsync(tab, CancellationToken.None);
             var names = await reader.DatabasesAsync(CancellationToken.None);
+            var system = names.Where(reader.Dialect.IsSystem).ToList();
+            _workspace.Send(new { type = "dbSpaces", id = tab.Id, names, system }); // a lista de bancos não espera a leitura das colunas
             var result = await reader.RunAsync(reader.Dialect.SchemaSql, 120_000, CancellationToken.None);
             var databases = new Dictionary<string, Dictionary<string, List<string[]>>>(StringComparer.Ordinal);
             foreach (var row in result.Rows)
@@ -981,11 +1042,68 @@ public sealed class DbService
             }
 
             tab.Schema = databases;
-            _workspace.Send(new { type = "dbSchema", id = tab.Id, current = tab.Client?.CurrentDatabase, names, databases });
+            _workspace.Send(new { type = "dbSchema", id = tab.Id, current = tab.Client?.CurrentDatabase, names, system, databases });
         }
         catch (Exception ex) when (ex is DbException or IOException or InvalidOperationException or OperationCanceledException or SocketException)
         {
             Log.Error("Banco: ler estrutura para o autocompletar", ex);
+        }
+    }
+
+    /// <summary>A lista de bancos (ou schemas) para o seletor da aba, relida do servidor.</summary>
+    private async Task PostSpacesAsync(DbTab tab)
+    {
+        try
+        {
+            var reader = await ReadOnlyAsync(tab, CancellationToken.None);
+            var names = await reader.DatabasesAsync(CancellationToken.None);
+            _workspace.Send(new { type = "dbSpaces", id = tab.Id, names, system = names.Where(reader.Dialect.IsSystem).ToList() });
+        }
+        catch (Exception ex) when (ex is DbException or IOException or InvalidOperationException or OperationCanceledException or SocketException)
+        {
+            Log.Error("Banco: listar bancos para o seletor", ex);
+        }
+    }
+
+    // O último banco usado em cada sessão salva: a aba reabre nele, como no DBeaver.
+    private string SpacePath(SessionEntry entry) => Path.Combine(_scripts, entry.Id.ToString("N") + ".space");
+
+    private void RememberSpace(DbTab tab)
+    {
+        if (tab.Client?.CurrentDatabase is not { Length: > 0 } space || tab.Dialect.UseSql(space) is null || !_sessions.Contains(tab.Entry.Id))
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(_scripts);
+            File.WriteAllText(SpacePath(tab.Entry), space);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("Banco: guardar o banco em uso", ex);
+        }
+    }
+
+    private async Task RestoreSpaceAsync(DbTab tab, DatabaseClient client)
+    {
+        try
+        {
+            if (!_sessions.Contains(tab.Entry.Id) || !File.Exists(SpacePath(tab.Entry)))
+            {
+                return;
+            }
+
+            var space = File.ReadAllText(SpacePath(tab.Entry)).Trim();
+            if (space.Length > 0 && space != client.CurrentDatabase && tab.Dialect.UseSql(space) is { } use)
+            {
+                await client.RunAsync(use, 1, CancellationToken.None);
+            }
+        }
+        catch (Exception ex) when (ex is DbException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // o banco foi apagado ou a conta perdeu o acesso: a aba fica onde a sessão manda
         }
     }
 

@@ -390,7 +390,7 @@ class DbPane {
     this.manual = false;
     this.pending = 0;
     this.database = null;
-    this.schema = { current: null, names: [], databases: {} };
+    this.schema = { current: null, names: [], system: [], databases: {} };
     this.view = 'grid'; // grid | text | record
     this.results = [];
     this.log = [];
@@ -411,6 +411,13 @@ class DbPane {
     this.el.style.display = 'none';
     stage.appendChild(this.el);
     this.el.addEventListener('mousedown', () => setActivePane(this));
+    this.el.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyB') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.toggleSpaces();
+      }
+    }, true);
     this.bindSplitter();
     this.resizeObserver = new ResizeObserver(() => this.scheduleFit());
     this.resizeObserver.observe(this.editorHost);
@@ -432,20 +439,154 @@ class DbPane {
       });
       return button;
     };
+    // Seletor do banco (ou schema) ativo: troca sem escrever USE no script.
+    this.spaceBtn = el('button', 'rdp-btn db-space');
     const icon = el('span', 'rdp-icon');
     icon.innerHTML = DB_ICON;
+    this.spaceName = el('span', 'db-space-name');
+    const chevron = el('span', 'db-space-chevron');
+    chevron.innerHTML = '<svg viewBox="0 0 10 6"><path d="M1 1l4 4 4-4"/></svg>';
+    this.spaceBtn.append(icon, this.spaceName, chevron);
+    this.spaceBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleSpaces();
+    });
     this.runBtn = b('▶ Comando', 'Roda o comando onde está o cursor, ou o trecho selecionado (Ctrl+Enter)', () => this.run('statement'), 'db-run');
     this.scriptBtn = b('▶▶ Script', 'Roda o script inteiro, um comando depois do outro; para no primeiro erro (Alt+X)', () => this.run('script'));
     this.stopBtn = b('■ Parar', 'Interrompe o comando em andamento', () => send({ type: 'dbCancel', id: this.id }), 'db-stop');
     this.modeBtn = b('Auto', '', () => send({ type: 'dbMode', id: this.id, manual: !this.manual }), 'db-mode');
     this.commitBtn = b('Commit', 'Grava de vez as alterações da transação (COMMIT)', () => send({ type: 'dbCommit', id: this.id }), 'db-commit');
     this.rollbackBtn = b('Rollback', 'Desfaz as alterações da transação (ROLLBACK)', () => send({ type: 'dbRollback', id: this.id }), 'db-rollback');
-    this.dbChip = el('span', 'rdp-chip db-chip');
     this.stateChip = el('span', 'rdp-chip');
     this.serverText = el('span', 'rdp-user');
     const gap = el('span', 'db-gap');
-    bar.append(icon, this.runBtn, this.scriptBtn, this.stopBtn, el('span', 'db-sep'), this.modeBtn, this.commitBtn, this.rollbackBtn, gap, this.serverText, this.dbChip, this.stateChip);
+    bar.append(this.spaceBtn, el('span', 'db-sep'), this.runBtn, this.scriptBtn, this.stopBtn, el('span', 'db-sep'), this.modeBtn, this.commitBtn, this.rollbackBtn, gap, this.serverText, this.stateChip);
     this.toolbar = bar;
+  }
+
+  // ---------------------------------------------------------------- banco ativo
+
+  toggleSpaces() {
+    if (this.spaceMenu) this.closeSpaces(true);
+    else this.openSpaces();
+  }
+
+  openSpaces() {
+    if (this.state !== 'connected' || this.engine === 'Sqlite' || this.spaceMenu) return;
+    const menu = el('div', 'db-space-menu');
+    const input = el('input', 'db-space-filter');
+    input.placeholder = `Filtrar ${this.space}s`;
+    input.spellcheck = false;
+    const list = el('div', 'db-space-list');
+    menu.append(input, list);
+    const box = this.spaceBtn.getBoundingClientRect();
+    const host = this.el.getBoundingClientRect();
+    menu.style.left = Math.round(box.left - host.left) + 'px';
+    menu.style.top = Math.round(box.bottom - host.top + 4) + 'px';
+    menu.style.maxHeight = Math.max(160, Math.round(host.bottom - box.bottom - 16)) + 'px';
+    this.el.appendChild(menu);
+    this.spaceMenu = menu;
+    this.spaceFilter = input;
+    this.spaceList = list;
+    this.spaceActive = null;
+    this.spaceBtn.classList.add('open');
+    input.addEventListener('input', () => {
+      this.spaceActive = null;
+      this.renderSpaces();
+    });
+    menu.addEventListener('mousedown', (e) => e.stopPropagation());
+    menu.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      const shown = this.spaceShown || [];
+      const at = shown.indexOf(this.spaceActive);
+      if (e.key === 'Escape') this.closeSpaces(true);
+      else if (e.key === 'Enter') {
+        if (this.spaceActive) this.useSpace(this.spaceActive);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (shown.length) {
+          this.spaceActive = e.key === 'ArrowDown' ? shown[at < 0 ? 0 : (at + 1) % shown.length] : shown[at <= 0 ? shown.length - 1 : at - 1];
+        }
+        this.renderSpaces();
+      } else if (e.key === 'Home' || e.key === 'End') {
+        if (e.target === input && input.value) return;
+        this.spaceActive = shown[e.key === 'Home' ? 0 : shown.length - 1] || null;
+        this.renderSpaces();
+      } else return;
+      e.preventDefault();
+    });
+    this.spaceOutside = (e) => {
+      if (!menu.contains(e.target) && !this.spaceBtn.contains(e.target)) this.closeSpaces(false);
+    };
+    this.spaceBlur = () => this.closeSpaces(false);
+    document.addEventListener('mousedown', this.spaceOutside, true);
+    window.addEventListener('blur', this.spaceBlur);
+    this.renderSpaces();
+    input.focus();
+    send({ type: 'dbSpaces', id: this.id }); // a lista pode ter mudado no servidor desde a última leitura
+  }
+
+  closeSpaces(refocus) {
+    if (!this.spaceMenu) return;
+    document.removeEventListener('mousedown', this.spaceOutside, true);
+    window.removeEventListener('blur', this.spaceBlur);
+    this.spaceMenu.remove();
+    this.spaceMenu = this.spaceFilter = this.spaceList = null;
+    this.spaceBtn.classList.remove('open');
+    if (refocus) this.focus();
+  }
+
+  renderSpaces() {
+    if (!this.spaceMenu) return;
+    const filter = this.spaceFilter.value.trim().toLowerCase();
+    const system = new Set(this.schema.system || []);
+    const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+    const match = (name) => !filter || name.toLowerCase().includes(filter);
+    const names = this.schema.names || [];
+    const own = names.filter((n) => !system.has(n) && match(n)).sort(byName);
+    const sys = names.filter((n) => system.has(n) && match(n)).sort(byName);
+    this.spaceShown = own.concat(sys);
+    if (!this.spaceActive || !this.spaceShown.includes(this.spaceActive)) {
+      this.spaceActive = !filter && this.spaceShown.includes(this.database) ? this.database : this.spaceShown[0] || null;
+    }
+    const fragment = document.createDocumentFragment();
+    const row = (name) => {
+      const item = el('button', 'db-space-item' + (name === this.database ? ' current' : '') + (name === this.spaceActive ? ' active' : ''));
+      item.tabIndex = -1;
+      const check = el('span', 'db-space-check');
+      check.textContent = name === this.database ? '✓' : '';
+      const label = el('span', 'db-space-label');
+      label.textContent = name;
+      item.append(check, label);
+      item.title = name;
+      item.addEventListener('click', () => this.useSpace(name));
+      item.addEventListener('mousemove', () => {
+        if (this.spaceActive === name) return;
+        this.spaceActive = name;
+        for (const other of this.spaceList.querySelectorAll('.db-space-item.active')) other.classList.remove('active');
+        item.classList.add('active');
+      });
+      fragment.appendChild(item);
+    };
+    own.forEach(row);
+    if (sys.length) {
+      const head = el('div', 'db-space-head');
+      head.textContent = 'Sistema';
+      fragment.appendChild(head);
+      sys.forEach(row);
+    }
+    if (!this.spaceShown.length) {
+      const empty = el('div', 'db-space-empty');
+      empty.textContent = names.length ? `Nenhum ${this.space} com esse nome.` : 'Carregando…';
+      fragment.appendChild(empty);
+    }
+    this.spaceList.replaceChildren(fragment);
+    const active = this.spaceList.querySelector('.db-space-item.active');
+    if (active) active.scrollIntoView({ block: 'nearest' });
+  }
+
+  useSpace(name) {
+    this.closeSpaces(true);
+    if (name && name !== this.database) send({ type: 'dbUse', id: this.id, name });
   }
 
   buildResults() {
@@ -632,6 +773,8 @@ class DbPane {
     this.manual = !!msg.manual;
     this.pending = msg.pending || 0;
     this.database = msg.database || null;
+    this.schema.current = this.database; // o autocompletar acompanha a troca na hora, sem reler a estrutura
+    if (msg.state !== 'connected') this.closeSpaces(false);
     this.server = msg.server || '';
     this.user = msg.user || '';
     this.tunnel = !!msg.tunnel;
@@ -820,9 +963,16 @@ class DbPane {
     this.stateChip.textContent = connected ? (this.busy ? 'executando…' : 'conectado') : s === 'closed' ? 'desconectado' : 'conectando…';
     this.stateChip.className = 'rdp-chip ' + (connected ? 'connected' : s === 'closed' ? '' : 'connecting');
     this.serverText.textContent = connected ? `${this.engine === 'Sqlite' ? '' : this.user + '@'}${this.host}${this.tunnel ? ' (túnel SSH)' : ''} · ${this.server}` : this.host;
-    this.dbChip.textContent = this.database || 'sem banco';
-    this.dbChip.title = this.database ? 'Banco selecionado (troque com USE ou pela lista de bancos)' : 'Nenhum banco selecionado: use nomes completos (banco.tabela) ou rode USE';
-    this.dbChip.hidden = !connected;
+    const fixed = this.engine === 'Sqlite';
+    this.spaceName.textContent = connected ? this.database || `escolher ${this.space}` : '—';
+    this.spaceBtn.classList.toggle('none', connected && !this.database);
+    this.spaceBtn.classList.toggle('fixed', fixed);
+    this.spaceBtn.disabled = !connected || this.busy || fixed;
+    this.spaceBtn.title = !connected ? ''
+      : fixed ? 'Um arquivo SQLite tem um banco só.'
+      : this.database ? `${this.space[0].toUpperCase()}${this.space.slice(1)} em uso: ${this.database}. Clique para trocar (Ctrl+Shift+B); não precisa escrever USE.`
+      : `Nenhum ${this.space} em uso. Clique para escolher (Ctrl+Shift+B), ou use nomes completos (${this.space}.tabela).`;
+    if (this.busy) this.closeSpaces(false);
     for (const button of [this.runBtn, this.scriptBtn, this.modeBtn]) button.disabled = !connected || this.busy;
     this.stopBtn.hidden = !this.busy;
     this.modeBtn.textContent = this.manual ? 'Manual' : 'Auto';
@@ -1173,6 +1323,7 @@ class DbPane {
 
   dispose() {
     this.saveScript();
+    this.closeSpaces(false);
     this.disposed = true;
     this.resizeObserver.disconnect();
     this.grid.dispose();
@@ -1321,7 +1472,13 @@ function handleDbMessage(msg) {
       pane.onConfirm(msg);
       break;
     case 'dbSchema':
-      pane.schema = { current: msg.current || null, names: msg.names || [], databases: msg.databases || {} };
+      pane.schema = { current: msg.current || null, names: msg.names || [], system: msg.system || [], databases: msg.databases || {} };
+      pane.renderSpaces();
+      break;
+    case 'dbSpaces':
+      pane.schema.names = msg.names || [];
+      pane.schema.system = msg.system || [];
+      pane.renderSpaces();
       break;
     case 'dbEdited':
       pane.onEdited(msg);

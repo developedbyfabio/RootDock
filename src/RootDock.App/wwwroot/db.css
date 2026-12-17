@@ -10,8 +10,30 @@
 .rdp-btn.db-rollback.pending { border-color: var(--staging); color: var(--staging); }
 .rdp-btn.db-danger { border-color: var(--prod); color: var(--prod); }
 .rdp-btn.db-danger:hover { background: color-mix(in srgb, var(--prod) 16%, transparent); }
-.db-chip { font-family: var(--mono, Consolas, monospace); }
-.db-chip[hidden] { display: none; }
+/* Seletor do banco (ou schema) em uso. */
+.rdp-btn.db-space { display: inline-flex; align-items: center; gap: 7px; max-width: 260px; padding: 0 8px; margin-left: -4px; font-weight: 600; cursor: pointer; }
+.rdp-btn.db-space:hover:not(:disabled), .rdp-btn.db-space.open { border-color: var(--accent); }
+.rdp-btn.db-space:focus-visible { outline: none; border-color: var(--accent); }
+.rdp-btn.db-space:disabled { opacity: 1; cursor: default; }
+.rdp-btn.db-space:disabled .db-space-name { color: var(--text-dim); }
+.rdp-btn.db-space.none .db-space-name { color: var(--staging); font-weight: 400; }
+.rdp-btn.db-space.fixed { border-color: transparent; background: transparent; }
+.rdp-btn.db-space.fixed .db-space-chevron { display: none; }
+.db-space-name { overflow: hidden; text-overflow: ellipsis; font-family: var(--mono, Consolas, monospace); }
+.db-space-chevron svg { width: 9px; height: 6px; display: block; fill: none; stroke: var(--text-dim); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .12s; }
+.db-space.open .db-space-chevron svg { transform: rotate(180deg); stroke: var(--accent); }
+.db-space-menu { position: absolute; z-index: 30; display: flex; flex-direction: column; width: 300px; max-width: calc(100% - 16px); padding: 5px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elev); box-shadow: 0 10px 28px rgba(0, 0, 0, .5); outline: none; }
+.db-space-filter { flex: none; height: 26px; margin-bottom: 5px; padding: 0 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--inset); color: var(--text); font: inherit; font-size: 12px; outline: none; }
+.db-space-filter:focus { border-color: var(--accent); }
+.db-space-filter[hidden] { display: none; }
+.db-space-list { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-dim) 45%, transparent) transparent; }
+.db-space-item { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--text); text-align: left; font-family: var(--mono, Consolas, monospace); font-size: 12px; cursor: pointer; }
+.db-space-item.active { background: var(--bg-hover); }
+.db-space-item.current { color: var(--accent); font-weight: 600; }
+.db-space-check { flex: none; width: 12px; color: var(--accent); font-family: inherit; }
+.db-space-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-space-head { padding: 8px 8px 3px; color: var(--text-dim); font-size: 10.5px; letter-spacing: .5px; text-transform: uppercase; }
+.db-space-empty { padding: 10px 8px; color: var(--text-dim); font-size: 12px; }
 
 .db-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .db-editor { flex: 0 0 45%; min-height: 80px; overflow: hidden; }

@@ -286,9 +286,9 @@ public partial class DbPanel : UserControl
         item.Items.Add(Placeholder());
         item.Expanded += OnExpand;
         var menu = new List<(string Header, Action Run)>();
-        if (dialect.UseSql(database) is { } use)
+        if (dialect.UseSql(database) is not null)
         {
-            menu.Add(($"Usar este {dialect.Space}", () => _service?.Insert(tab, use + ";", true)));
+            menu.Add(($"Usar este {dialect.Space}", () => _service?.Use(tab, database)));
         }
 
         if (dialect.Engine == DbEngine.MySql)
