@@ -239,6 +239,12 @@ public sealed class AssistantSettings
     /// <summary>Os comandos do assistente são digitados no terminal visível (em vez de um canal à parte).</summary>
     public bool ShowInTerminal { get; set; }
 
+    /// <summary>
+    /// Conversas ligadas: o assistente de uma aba enxerga as conversas das outras abas abertas.
+    /// "off" = isoladas; "read" = uma lê a outra; "send" = também manda pedidos ao assistente da outra.
+    /// </summary>
+    public string Peers { get; set; } = "send";
+
     /// <summary>Modelo escolhido por provedor (vazio = o padrão do provedor).</summary>
     public Dictionary<string, string> Models { get; set; } = [];
 

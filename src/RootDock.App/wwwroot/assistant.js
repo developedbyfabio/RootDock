@@ -37,6 +37,9 @@
     web_fetch: 'Abrir página',
     list_macros: 'Ver macros',
     save_macro: 'Salvar macro',
+    list_conversations: 'Ver conversas abertas',
+    read_conversation: 'Ler outra conversa',
+    message_conversation: 'Pedir a outra conversa',
   };
 
   let state = { busy: false, providers: [], provider: '', mode: 'ask', target: null };
@@ -381,6 +384,15 @@
 
   function userBlock(msg) {
     const el = block('user');
+    if (msg.from) {
+      // Pedido que veio da IA de outra aba (conversas ligadas), e não da pessoa.
+      el.classList.add('from-peer');
+      const who = document.createElement('div');
+      who.className = 'user-from';
+      who.textContent = 'IA da aba ' + msg.from;
+      who.title = 'Este pedido foi enviado pelo assistente de outra aba do RootDock (conversas ligadas), não digitado por você.';
+      el.appendChild(who);
+    }
     if (msg.images && msg.images.length) {
       const row = document.createElement('div');
       row.className = 'user-images';
@@ -572,7 +584,9 @@
     box.className = 'confirm';
     const text = document.createElement('p');
     text.className = 'confirm-text';
-    text.textContent = msg.macro
+    text.textContent = msg.peer
+      ? 'Mandar este pedido à IA de outra aba? Ela vai agir no servidor de lá, com as permissões de lá.'
+      : msg.macro
       ? 'Salvar esta macro no RootDock? (fica em Comandos → Minhas macros; nada é executado agora)'
       : msg.web
       ? 'Abrir esta página da internet? (o pedido sai deste computador)'
@@ -778,6 +792,89 @@
   document.addEventListener('click', (e) => { if (!modeMenu.hidden && !modeMenu.contains(e.target)) toggleModeMenu(false); });
   window.addEventListener('blur', () => toggleModeMenu(false));
   $('show-terminal').addEventListener('click', () => send({ type: 'setShowInTerminal', on: !state.showInTerminal }));
+
+  // Conversas ligadas: o modo (ler e enviar, só ler, desligado) e as abas abertas, com quem está trabalhando.
+  const peersMenu = $('peers-menu');
+  const peersBtn = $('peers-btn');
+  function togglePeersMenu(open) {
+    peersMenu.hidden = !open;
+    peersBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open) return;
+    // O botão fica no meio da linha: o menu desliza para a esquerda o quanto for preciso para caber no painel.
+    peersMenu.style.left = '0px';
+    const over = peersMenu.getBoundingClientRect().right - (window.innerWidth - 10);
+    if (over > 0) peersMenu.style.left = -over + 'px';
+    (peersMenu.querySelector('.mode-item.selected') || peersMenu.querySelector('.mode-item')).focus();
+  }
+  function renderPeers(peers) {
+    const mode = (peers && peers.mode) || 'off';
+    const items = (peers && peers.items) || [];
+    const others = items.filter((p) => !p.current);
+    const waiting = others.some((p) => p.waiting);
+    peersBtn.setAttribute('aria-pressed', mode === 'off' ? 'false' : 'true');
+    peersBtn.classList.toggle('attention', waiting);
+    const count = $('peers-count');
+    count.hidden = mode === 'off' || others.length === 0;
+    count.textContent = others.length;
+    peersBtn.title = waiting
+      ? 'Outra conversa está esperando a sua confirmação. Clique para ver qual.'
+      : mode === 'off' ? 'Conversas ligadas: desligado. Cada conversa fica isolada.'
+      : 'Conversas ligadas (' + (mode === 'send' ? 'ler e enviar pedidos' : 'só ler') + '): a IA desta aba enxerga a conversa das outras ' + others.length + ' aba(s) aberta(s).';
+    for (const item of peersMenu.querySelectorAll('.mode-item[data-peers]')) {
+      const on = item.dataset.peers === mode;
+      item.classList.toggle('selected', on);
+      item.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    const list = $('peers-list');
+    list.textContent = '';
+    for (const peer of items) {
+      const row = document.createElement('button');
+      row.className = 'peer-row' + (peer.current ? ' current' : '') + (peer.connected ? '' : ' off');
+      row.setAttribute('role', 'menuitem');
+      row.title = peer.current ? 'A aba desta conversa' : 'Ir para esta aba';
+      const dot = document.createElement('span');
+      dot.className = 'peer-dot' + (peer.waiting ? ' waiting' : peer.busy ? ' busy' : '');
+      const text = document.createElement('span');
+      text.className = 'peer-text';
+      const name = document.createElement('span');
+      name.className = 'peer-name';
+      name.textContent = peer.name + (peer.production ? ' · PRODUÇÃO' : '');
+      const place = document.createElement('span');
+      place.className = 'peer-place';
+      place.textContent = peer.id + ' · ' + peer.place;
+      text.append(name, place);
+      const tag = document.createElement('span');
+      tag.className = 'peer-tag' + (peer.waiting ? ' waiting' : '');
+      tag.textContent = peer.waiting ? 'aguardando você' : peer.current ? 'esta' : peer.busy ? 'trabalhando' : !peer.connected ? 'desconectada' : peer.questions ? peer.questions + ' pergunta' + (peer.questions > 1 ? 's' : '') : 'sem conversa';
+      row.append(dot, text, tag);
+      row.addEventListener('click', () => { togglePeersMenu(false); if (!peer.current) send({ type: 'focusPeer', id: peer.id }); });
+      list.appendChild(row);
+    }
+    if (!items.length) {
+      const none = document.createElement('div');
+      none.className = 'peers-none';
+      none.textContent = 'Nenhuma aba aberta em que a IA age.';
+      list.appendChild(none);
+    }
+  }
+  peersBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleModeMenu(false); togglePeersMenu(peersMenu.hidden); });
+  modeBtn.addEventListener('click', () => togglePeersMenu(false));
+  for (const item of peersMenu.querySelectorAll('.mode-item[data-peers]')) {
+    item.addEventListener('click', () => {
+      togglePeersMenu(false);
+      send({ type: 'setPeers', mode: item.dataset.peers });
+      input.focus();
+    });
+  }
+  peersMenu.addEventListener('keydown', (e) => {
+    const items = [...peersMenu.querySelectorAll('.mode-item, .peer-row')];
+    const at = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); togglePeersMenu(false); peersBtn.focus(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); items[(at + 1) % items.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
+  });
+  document.addEventListener('click', (e) => { if (!peersMenu.hidden && !peersMenu.contains(e.target)) togglePeersMenu(false); });
+  window.addEventListener('blur', () => togglePeersMenu(false));
   $('new-chat').addEventListener('click', () => send({ type: 'newChat' }));
   $('close').addEventListener('click', () => send({ type: 'close' }));
   for (const example of document.querySelectorAll('.example')) {
@@ -1410,6 +1507,9 @@
     web_fetch: 'Abrindo a página',
     list_macros: 'Lendo as macros',
     save_macro: 'Salvando a macro',
+    list_conversations: 'Vendo as conversas abertas',
+    read_conversation: 'Lendo outra conversa',
+    message_conversation: 'Esperando a resposta da outra conversa',
   };
   const MARKS = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢'];
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -1557,6 +1657,7 @@
     applyPlace(next.target && next.target.database ? 'database' : !!(next.target && next.target.local));
 
     $('show-terminal').setAttribute('aria-pressed', next.showInTerminal ? 'true' : 'false');
+    if (peersMenu.hidden || JSON.stringify(next.peers) !== JSON.stringify(state.peers)) renderPeers(next.peers);
     modeBox.value = next.mode;
     showMode(next.mode);
 

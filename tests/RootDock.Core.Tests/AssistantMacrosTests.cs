@@ -166,6 +166,88 @@ public class AssistantMacrosTests
         }
     }
 
+    // ---------- Conversas ligadas (uma conversa lê e chama a outra) ----------
+
+    private sealed class Peers : IAssistantPeers
+    {
+        public List<string> Calls { get; } = [];
+
+        public Task<string> ListAsync(CancellationToken ct)
+        {
+            Calls.Add("list");
+            return Task.FromResult("c1, c2");
+        }
+
+        public Task<string> ReadAsync(string conversation, int exchanges, CancellationToken ct)
+        {
+            Calls.Add($"read {conversation} {exchanges}");
+            return Task.FromResult("conversa");
+        }
+
+        public Task<string> SendAsync(string conversation, string message, bool wait, CancellationToken ct)
+        {
+            Calls.Add($"send {conversation} {wait} {message}");
+            return conversation == "ocupada" ? throw new PeerRequestException("A conversa está ocupada.") : Task.FromResult("resposta");
+        }
+    }
+
+    [Fact]
+    public async Task Peer_tools_reach_the_other_conversations_with_defaults_and_limits()
+    {
+        var peers = new Peers();
+        var tools = new AssistantTools(new NoHost(), null, null, peers);
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.Equal("c1, c2", (await tools.ExecuteAsync(new ToolCall("1", AssistantTools.ListConversations, Json(new { })), ct)).Content);
+        await tools.ExecuteAsync(new ToolCall("2", AssistantTools.ReadConversation, Json(new { conversation = "c2" })), ct);
+        await tools.ExecuteAsync(new ToolCall("3", AssistantTools.ReadConversation, Json(new { conversation = "web", exchanges = 500 })), ct);
+        await tools.ExecuteAsync(new ToolCall("4", AssistantTools.MessageConversation, Json(new { conversation = "c2", message = "rode o deploy" })), ct);
+        await tools.ExecuteAsync(new ToolCall("5", AssistantTools.MessageConversation, Json(new { conversation = "c2", message = "avise", wait = false })), ct);
+        Assert.Equal(["list", "read c2 2", "read web 20", "send c2 True rode o deploy", "send c2 False avise"], peers.Calls);
+
+        // Recusa (conversa ocupada, desligado...) volta como erro em texto, para o modelo mudar de rumo.
+        var refused = await tools.ExecuteAsync(new ToolCall("6", AssistantTools.MessageConversation, Json(new { conversation = "ocupada", message = "x" })), ct);
+        Assert.True(refused.IsError);
+        Assert.Contains("ocupada", refused.Content);
+
+        var missing = await tools.ExecuteAsync(new ToolCall("7", AssistantTools.MessageConversation, Json(new { conversation = "c2" })), ct);
+        Assert.True(missing.IsError);
+
+        var alone = await new AssistantTools(new NoHost()).ExecuteAsync(new ToolCall("8", AssistantTools.ListConversations, Json(new { })), ct);
+        Assert.True(alone.IsError);
+    }
+
+    [Fact]
+    public void Reading_another_conversation_is_free_but_sending_asks_in_ask_mode()
+    {
+        var input = Json(new { conversation = "c2", message = "rode rm -rf /tmp/x" });
+        Assert.Equal(PermissionKind.Allow, AssistantPolicy.Evaluate(AssistantTools.Find(AssistantTools.ListConversations)!, input, AssistantMode.Ask).Kind);
+        Assert.Equal(PermissionKind.Allow, AssistantPolicy.Evaluate(AssistantTools.Find(AssistantTools.ReadConversation)!, input, AssistantMode.Ask).Kind);
+        Assert.NotEqual(PermissionKind.Allow, AssistantPolicy.Evaluate(AssistantTools.Find(AssistantTools.MessageConversation)!, input, AssistantMode.Ask).Kind);
+
+        // No automático o pedido segue sozinho: quem confirma o que é destrutivo é a conversa que vai executar.
+        Assert.Equal(PermissionKind.Allow, AssistantPolicy.Evaluate(AssistantTools.Find(AssistantTools.MessageConversation)!, input, AssistantMode.Auto).Kind);
+        Assert.True(AssistantTools.IsPeer(AssistantTools.MessageConversation));
+        Assert.False(AssistantTools.IsPeer(AssistantTools.RunCommand));
+        Assert.Equal("c2: rode rm -rf /tmp/x", AssistantTools.Summarize(AssistantTools.MessageConversation, input));
+    }
+
+    [Fact]
+    public void Transcript_says_when_a_request_came_from_another_conversation()
+    {
+        var events = new[]
+        {
+            Json(new { type = "user", text = "veja o disco" }),
+            Json(new { type = "delta", text = "Disco em 40%." }),
+            Json(new { type = "user", text = "confira a versão da API", from = "web01" }),
+            Json(new { type = "delta", text = "Versão 2.3." }),
+        };
+        var text = AssistantHistoryStore.Transcript(events);
+        Assert.Contains("PESSOA: veja o disco", text);
+        Assert.Contains("ASSISTENTE DA ABA \"web01\": confira a versão da API", text);
+        Assert.DoesNotContain("PESSOA: confira", text);
+    }
+
     private sealed class NoHost : IAssistantHost
     {
         public string Label => "teste";

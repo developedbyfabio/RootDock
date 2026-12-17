@@ -794,3 +794,42 @@ img.viewable:hover { filter: brightness(1.12); }
 }
 .msg.user .user-quote.open { display: block; }
 .msg.user .user-quote.long { cursor: pointer; }
+
+/* ---------- Conversas ligadas ---------- */
+.mode.peers { position: relative; }
+.peers-btn { position: relative; gap: 4px; }
+.peers-btn.attention { border-color: var(--staging); color: var(--staging); animation: peers-pulse 1.6s ease-in-out infinite; }
+@keyframes peers-pulse { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--staging) 30%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .peers-btn.attention { animation: none; } }
+.peers-count { font-size: 11px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.peers-count[hidden] { display: none; }
+.peers-menu { width: min(340px, calc(100vw - 20px)); }
+.peers-tabs-head { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.peers-list { max-height: 220px; overflow-y: auto; }
+.peers-none { padding: 4px 8px 6px; color: var(--text-dim); font-size: 12px; }
+.peer-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.peer-row:hover, .peer-row:focus-visible { background: var(--bg-hover); outline: 0; }
+.peer-row.current { cursor: default; }
+.peer-row.off .peer-name { color: var(--text-dim); }
+.peer-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--text) 30%, transparent); }
+.peer-dot.busy { background: var(--accent); }
+.peer-dot.waiting { background: var(--staging); }
+.peer-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.peer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.peer-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); font-size: 12px; }
+.peer-tag { flex: none; color: var(--text-dim); font-size: 12px; }
+.peer-tag.waiting { color: var(--staging); font-weight: 600; }
+.msg.user.from-peer { border-left: 2px solid var(--accent); }
+.msg.user .user-from { margin: 0 0 4px; color: var(--accent); font-size: 12px; font-weight: 600; }

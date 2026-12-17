@@ -179,7 +179,8 @@ public sealed class AssistantHistoryStore(string directory)
             switch (type)
             {
                 case "user":
-                    text.Append("PESSOA: ").Append(Text(item, "text"))
+                    // Pedido que veio do assistente de outra aba (conversas ligadas), e não da pessoa.
+                    text.Append(Text(item, "from") is { Length: > 0 } peer ? $"ASSISTENTE DA ABA \"{peer}\": " : "PESSOA: ").Append(Text(item, "text"))
                         .Append(item.TryGetProperty("images", out var images) && images.ValueKind == JsonValueKind.Array && images.GetArrayLength() > 0 ? " [imagem anexada; não está mais disponível]" : "")
                         .Append('\n');
                     break;

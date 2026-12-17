@@ -276,6 +276,17 @@ public sealed partial class AssistantService : IDisposable
                 PostState();
                 break;
 
+            case "setPeers" when Text(message, "mode") is "off" or "read" or "send":
+                _settings.Peers = Text(message, "mode")!;
+                _save();
+                ApplyOptions(); // as instruções do modelo mudam junto
+                PostState();
+                break;
+
+            case "focusPeer" when Text(message, "id") is { } peer:
+                FocusPeer(peer);
+                break;
+
             case "setShowInTerminal":
                 _settings.ShowInTerminal = message.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True;
                 _save();
@@ -900,6 +911,7 @@ public sealed partial class AssistantService : IDisposable
             canRetry = _shown?.CanRetry == true,
             mode = _settings.Mode == "auto" ? "auto" : "ask",
             showInTerminal = _settings.ShowInTerminal,
+            peers = PeerState(),
             provider = Provider.Id,
             target = usable
                 ? database is not null
@@ -1112,7 +1124,7 @@ public sealed partial class AssistantService : IDisposable
     /// ao voltar para a aba) e a resposta em andamento. Tudo o que mexe no estado roda na thread
     /// de interface; as ferramentas e o modelo rodam em segundo plano e avisam por <see cref="Record"/>.
     /// </summary>
-    private sealed class Conversation : IAssistantObserver, IDisposable
+    private sealed partial class Conversation : IAssistantObserver, IDisposable
     {
         private readonly AssistantService _owner;
         private readonly IConversationHost _host;
@@ -1171,7 +1183,7 @@ public sealed partial class AssistantService : IDisposable
                 : session!.IsLocalShell
                 ? new LocalHost(session, owner._dispatcher, () => owner._settings.ShowInTerminal, note, remember, beforeChange, showTasks)
                 : new SessionHost(session, owner._dispatcher, () => owner._settings.ShowInTerminal, note, remember, beforeChange, showTasks);
-            _runner = new AssistantToolRunner(new AssistantTools(_host, Web, owner.Macros), this) { Mode = owner.Mode, Blocked = () => owner.BlockedPatterns(ServerKey(target)) };
+            _runner = new AssistantToolRunner(new AssistantTools(_host, Web, owner.Macros, new PeerLink(owner, () => this)), this) { Mode = owner.Mode, Blocked = () => owner.BlockedPatterns(ServerKey(target)) };
         }
 
         public Target Session { get; }
@@ -1320,6 +1332,7 @@ public sealed partial class AssistantService : IDisposable
             {
                 Emit(new { type = "confirmDone", id, allow });
                 pending.TrySetResult(allow);
+                _owner.PostState();
             }
         }
 
@@ -1473,7 +1486,7 @@ public sealed partial class AssistantService : IDisposable
         public Task RetryAsync() =>
             !Busy && _retry is { } again ? SendAsync(again.Text, again.Attached, retry: true) : Task.CompletedTask;
 
-        public async Task SendAsync(string text, IReadOnlyList<(ChatImage Image, string Thumb)> attached, bool retry = false)
+        public async Task SendAsync(string text, IReadOnlyList<(ChatImage Image, string Thumb)> attached, bool retry = false, PeerOrigin? from = null)
         {
             if (Busy)
             {
@@ -1482,6 +1495,15 @@ public sealed partial class AssistantService : IDisposable
 
             _retry = null;
             Busy = true;
+            if (!retry)
+            {
+                _origin = from;
+                Hops = from?.Hops ?? 0;
+            }
+
+            _peerSends = 0;
+            _lastFinished = false;
+            _lastProblem = null;
             var turn = _turn = new CancellationTokenSource();
             var ct = turn.Token;
             var images = attached.Select(a => a.Image).ToList();
@@ -1506,6 +1528,7 @@ public sealed partial class AssistantService : IDisposable
             {
                 Emit(attached.Count > 0
                     ? new { type = "user", text, images = attached.Select(a => a.Thumb).ToArray(), ids = attached.Select(a => _owner._images.Save(a.Image) ?? "").ToArray() }
+                    : from is not null ? new { type = "user", text, from = from.Name }
                     : (object)new { type = "user", text });
             }
 
@@ -1520,7 +1543,8 @@ public sealed partial class AssistantService : IDisposable
             {
                 // Os dados do servidor vão junto da mensagem quando mudam (pasta do terminal, por exemplo).
                 var context = Context(Session);
-                var full = context == _lastContext ? text : $"[Sessão desta conversa no RootDock]\n{context}\n\n{text}";
+                var asked = from is null ? text : FromPeer(from, text);
+                var full = context == _lastContext ? asked : $"[Sessão desta conversa no RootDock]\n{context}\n\n{asked}";
                 _lastContext = context;
                 if (!_introduced)
                 {
@@ -1550,7 +1574,7 @@ public sealed partial class AssistantService : IDisposable
 
                 // As regras da pessoa vão nas instruções (e não no começo da conversa): assim continuam
                 // valendo depois que a conversa é resumida.
-                var system = _owner.SystemPrompt(Session) + AssistantRules.Section(
+                var system = _owner.SystemPrompt(Session) + _owner.PeerInstructions() + AssistantRules.Section(
                     _owner._memory.Read(AssistantRules.GeneralKey), _owner._memory.Read(ServerKey(Session)), ServerName(Session), _owner.BlockedPatterns(ServerKey(Session)));
                 if (_owner.Provider.Id == ClaudeCode)
                 {
@@ -1573,16 +1597,19 @@ public sealed partial class AssistantService : IDisposable
                 }
 
                 finished = true;
+                _lastFinished = true;
             }
             catch (OperationCanceledException)
             {
                 _retry = Again();
+                _lastProblem = "foi interrompido";
                 Emit(new { type = "note", text = "Interrompido." });
                 _lastContext = null;
             }
             catch (ChatModelException ex)
             {
                 _retry = Again();
+                _lastProblem = ex.Message;
                 Emit(new { type = "error", text = ex.Message });
                 _lastContext = null;
             }
@@ -1590,6 +1617,7 @@ public sealed partial class AssistantService : IDisposable
             {
                 Log.Error("Assistente", ex);
                 _retry = Again();
+                _lastProblem = "erro inesperado: " + ex.Message;
                 Emit(new { type = "error", text = "Erro inesperado: " + ex.Message });
                 _lastContext = null;
             }
@@ -1601,6 +1629,7 @@ public sealed partial class AssistantService : IDisposable
                 }
 
                 _confirmations.Clear();
+                _origin = null;
                 turn.Dispose();
                 if (ReferenceEquals(_turn, turn))
                 {
@@ -1797,6 +1826,10 @@ public sealed partial class AssistantService : IDisposable
             _owner._dispatcher.BeginInvoke(() =>
             {
                 _confirmations[call.Id] = answer;
+
+                // Quem pediu este trabalho foi outra conversa: a pessoa pode estar olhando para ela, e não para esta.
+                _origin?.From.PeerNote($"A conversa da aba \"{PeerName(Session)}\" ({_owner._peerIds.GetValueOrDefault(Session.Key)}) está esperando a sua confirmação para continuar. Abra a aba dela (botão Conversas) para autorizar ou negar.");
+                _owner.PostState();
                 Emit(new
                 {
                     type = "confirm",
@@ -1806,7 +1839,8 @@ public sealed partial class AssistantService : IDisposable
                     detail = detail is { Length: > 4000 } ? detail[..4000] + "\n[...]" : detail,
                     destructive = check.Kind == PermissionKind.AskDestructive,
                     reasons = check.Reasons,
-                    production = !AssistantTools.IsWeb(call.Name) && !AssistantTools.IsMacro(call.Name) && !Session.IsLocalShell && Session.Entry.Environment == SessionEnvironment.Production,
+                    peer = AssistantTools.IsPeer(call.Name),
+                    production = !AssistantTools.IsWeb(call.Name) && !AssistantTools.IsMacro(call.Name) && !AssistantTools.IsPeer(call.Name) && !Session.IsLocalShell && Session.Entry.Environment == SessionEnvironment.Production,
                     macro = AssistantTools.IsMacro(call.Name),
                     target = _host.Label,
                     web = AssistantTools.IsWeb(call.Name),

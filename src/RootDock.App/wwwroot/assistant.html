@@ -105,6 +105,32 @@
           <svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4.5 6l2.2 2-2.2 2M8.5 10.5h3"/></svg>
           <span>No terminal</span>
         </button>
+        <div class="mode peers" id="peers-wrap">
+          <button id="peers-btn" class="toggle icon-only peers-btn" aria-haspopup="menu" aria-expanded="false" aria-pressed="false" aria-label="Conversas ligadas" title="Conversas ligadas: a IA desta aba pode ler a conversa das outras abas abertas e pedir coisas à IA de lá">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2.3-2.3a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M9.5 6.5a3 3 0 0 0-4.2 0L3 8.8A3 3 0 0 0 7.2 13l.9-.9"/></svg>
+            <span id="peers-count" class="peers-count" hidden></span>
+          </button>
+          <div id="peers-menu" class="mode-menu peers-menu" role="menu" hidden>
+            <div class="mode-menu-head">Conversas ligadas</div>
+            <button class="mode-item" role="menuitemradio" data-peers="send">
+              <svg class="mode-item-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5a3 3 0 0 0 4.2 0l2.3-2.3a3 3 0 0 0-4.2-4.2l-.9.9"/><path d="M9.5 6.5a3 3 0 0 0-4.2 0L3 8.8A3 3 0 0 0 7.2 13l.9-.9"/></svg>
+              <span class="mode-item-text"><span class="mode-item-name">Ler e enviar pedidos</span><span class="mode-item-hint">A IA desta aba lê as outras conversas e pede coisas à IA de outra aba, que age no servidor de lá.</span></span>
+              <svg class="mode-item-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>
+            </button>
+            <button class="mode-item" role="menuitemradio" data-peers="read">
+              <svg class="mode-item-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.8"/></svg>
+              <span class="mode-item-text"><span class="mode-item-name">Só ler</span><span class="mode-item-hint">A IA desta aba lê o que foi dito e feito nas outras, mas não manda nada para elas.</span></span>
+              <svg class="mode-item-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>
+            </button>
+            <button class="mode-item" role="menuitemradio" data-peers="off">
+              <svg class="mode-item-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M4.2 11.8l7.6-7.6"/></svg>
+              <span class="mode-item-text"><span class="mode-item-name">Desligado</span><span class="mode-item-hint">Cada conversa fica isolada: uma não sabe da outra.</span></span>
+              <svg class="mode-item-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>
+            </button>
+            <div class="mode-menu-head peers-tabs-head">Abas abertas</div>
+            <div id="peers-list" class="peers-list"></div>
+          </div>
+        </div>
         <button id="attach" class="toggle icon-only" title="Anexar imagem (ou cole um print com Ctrl+V, ou arraste o arquivo para cá)" aria-label="Anexar imagem">
           <svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><circle cx="5.5" cy="6" r="1.2"/><path d="M2 12l3.5-3.5 2.5 2.5 2.5-3 3.5 4"/></svg>
         </button>

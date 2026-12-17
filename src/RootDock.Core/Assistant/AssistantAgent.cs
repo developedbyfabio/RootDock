@@ -224,7 +224,7 @@ public sealed class AssistantToolRunner(AssistantTools tools, IAssistantObserver
         observer.ToolStarted(call, summary);
         ToolResult result;
         // Bloqueio da pessoa: vale em qualquer modo e não vira pergunta, é recusa.
-        if (!AssistantTools.IsWeb(call.Name) && !AssistantTools.IsMacro(call.Name) &&
+        if (!AssistantTools.IsWeb(call.Name) && !AssistantTools.IsMacro(call.Name) && !AssistantTools.IsPeer(call.Name) &&
             Blocked?.Invoke() is { Count: > 0 } patterns && AssistantRules.Blocked(patterns, call.Input) is { } hit)
         {
             result = new ToolResult(call.Id, AssistantRules.BlockedMessage(hit), IsError: true);

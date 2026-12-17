@@ -428,6 +428,13 @@ public sealed class TerminalWorkspace
     public void ArrangeGrid(TerminalSession session) =>
         Post(JsonSerializer.Serialize(new { type = "arrange", id = session.Id, mode = "grid" }));
 
+    /// <summary>Mostra e põe em foco o painel com este identificador (terminal ou banco).</summary>
+    public void FocusPane(string id)
+    {
+        Post(JsonSerializer.Serialize(new { type = "focus", id }));
+        _webView.Focus();
+    }
+
     /// <summary>Leva o foco do teclado para o painel do terminal.</summary>
     public void Focus(TerminalSession session)
     {

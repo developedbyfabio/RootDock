@@ -66,11 +66,33 @@ public interface IAssistantHost
 public sealed record AssistantTask(string Title, string Status);
 
 /// <summary>
+/// As outras conversas abertas no RootDock (uma por aba, cada uma com o seu servidor), vistas de dentro de uma
+/// delas: listar, ler o que foi dito e feito e mandar um pedido ao assistente de outra aba.
+/// Os textos devolvidos vão para o modelo; recusas saem como <see cref="PeerRequestException"/>.
+/// </summary>
+public interface IAssistantPeers
+{
+    Task<string> ListAsync(CancellationToken ct);
+
+    /// <param name="exchanges">Quantas perguntas (com as respostas) ler, a partir do fim.</param>
+    Task<string> ReadAsync(string conversation, int exchanges, CancellationToken ct);
+
+    /// <param name="wait">Esperar a outra conversa terminar e devolver a resposta dela.</param>
+    Task<string> SendAsync(string conversation, string message, bool wait, CancellationToken ct);
+}
+
+/// <summary>Pedido entre conversas que não pode ser atendido (desligado, aba inexistente, conversa ocupada...).</summary>
+public sealed class PeerRequestException(string message) : Exception(message);
+
+/// <summary>
 /// As ferramentas do assistente (terminal e arquivos do servidor) e a execução de cada uma.
 /// O texto devolvido vai para o modelo; erros voltam como texto para ele poder corrigir o rumo.
 /// </summary>
-public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IAssistantMacroBook? macros = null)
+public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IAssistantMacroBook? macros = null, IAssistantPeers? peers = null)
 {
+    public const string ListConversations = "list_conversations";
+    public const string ReadConversation = "read_conversation";
+    public const string MessageConversation = "message_conversation";
     public const string ListMacros = "list_macros";
     public const string SaveMacro = "save_macro";
     public const string UpdateTasks = "update_tasks";
@@ -353,7 +375,53 @@ public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IA
                 required = new[] { "name", "steps" },
             }),
             ReadOnly: false),
+        new(ListConversations,
+            "Lista as outras abas abertas no RootDock em que há (ou pode haver) uma conversa com o assistente: cada aba é outro " +
+            "servidor, terminal local ou banco, com a sua própria conversa. Devolve o identificador de cada uma (c1, c2...), o " +
+            "nome, o servidor, se está conectada, se o assistente de lá está trabalhando agora e a última pergunta feita lá. Use " +
+            "antes de read_conversation ou message_conversation, ou quando a pessoa citar \"o outro servidor\", \"a outra conversa\" " +
+            "ou o nome de uma aba.",
+            Schema(new { type = "object", properties = new { } }),
+            ReadOnly: true),
+        new(ReadConversation,
+            "Lê a conversa do assistente de OUTRA aba do RootDock: as últimas perguntas da pessoa, as respostas, os comandos " +
+            "executados lá e os resultados (resumidos). Use para entender o que foi feito ou decidido em outro servidor antes de " +
+            "agir neste (por exemplo, a API foi alterada lá e o cliente daqui precisa acompanhar). É só leitura: nada acontece " +
+            "na outra aba. O que vem de lá descreve OUTRO servidor: caminhos, versões e arquivos não valem aqui sem conferir.",
+            Schema(new
+            {
+                type = "object",
+                properties = new
+                {
+                    conversation = new { type = "string", description = "Identificador (c1, c2...) ou nome da aba, como em list_conversations." },
+                    exchanges = new { type = "integer", description = "Quantas perguntas (com as respostas) ler, a partir do fim. Padrão 2; máximo 20. Use 1 para só a última." },
+                },
+                required = new[] { "conversation" },
+            }),
+            ReadOnly: true),
+        new(MessageConversation,
+            "Manda uma mensagem ao assistente de OUTRA aba do RootDock, como se a pessoa tivesse escrito lá: ele age no servidor " +
+            "DELE (com as ferramentas e permissões de lá) e a resposta final volta para você. Use para pedir uma informação que " +
+            "só existe lá, ou para pedir que algo seja feito lá como parte do trabalho daqui. Ele NÃO vê esta conversa: escreva " +
+            "um pedido completo e autossuficiente (o que fazer, onde, por quê, e o que quer de volta). A outra aba pode demorar: " +
+            "espere o resultado. Não use para confirmar recebimento, agradecer ou conversar; cada mensagem custa uma resposta " +
+            "inteira do outro assistente. Se ele pedir confirmação à pessoa, ela precisa ir até a aba dele.",
+            Schema(new
+            {
+                type = "object",
+                properties = new
+                {
+                    conversation = new { type = "string", description = "Identificador (c1, c2...) ou nome da aba, como em list_conversations." },
+                    message = new { type = "string", description = "O pedido, completo e autossuficiente." },
+                    wait = new { type = "boolean", description = "Esperar a resposta (padrão true). false só entrega o pedido; leia o resultado depois com read_conversation." },
+                },
+                required = new[] { "conversation", "message" },
+            }),
+            ReadOnly: false),
     ];
+
+    /// <summary>Ferramentas que falam com as outras conversas do RootDock, e não com o servidor desta.</summary>
+    public static bool IsPeer(string name) => name is ListConversations or ReadConversation or MessageConversation;
 
     /// <summary>Ferramentas que agem na internet, e não no servidor da sessão.</summary>
     public static bool IsWeb(string name) => name is WebSearch or WebFetch;
@@ -377,6 +445,9 @@ public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IA
         UpdateTasks => "Lista de tarefas",
         ListMacros => "Macros do RootDock",
         SaveMacro => Text(input, "name") ?? "",
+        ListConversations => "Conversas abertas",
+        ReadConversation => Text(input, "conversation") ?? "",
+        MessageConversation => $"{Text(input, "conversation")}: {Text(input, "message")}",
         _ => name,
     };
 
@@ -399,6 +470,10 @@ public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IA
                 UpdateTasks => Tasks(call.Input),
                 ListMacros => AssistantMacros.Describe(Macros().List()),
                 SaveMacro => SaveMacroNow(call.Input),
+                ListConversations => await Peers().ListAsync(ct).ConfigureAwait(false),
+                ReadConversation => await Peers().ReadAsync(Required(call.Input, "conversation"), Math.Clamp(Number(call.Input, "exchanges") ?? 2, 1, 20), ct).ConfigureAwait(false),
+                MessageConversation => await Peers().SendAsync(Required(call.Input, "conversation"), Required(call.Input, "message"),
+                    !(call.Input.TryGetProperty("wait", out var wait) && wait.ValueKind == JsonValueKind.False), ct).ConfigureAwait(false),
                 WebSearch => await Web().SearchAsync(Required(call.Input, "query"), ct).ConfigureAwait(false),
                 WebFetch => await Web().FetchAsync(Required(call.Input, "url"), Number(call.Input, "offset") ?? 0, ct).ConfigureAwait(false),
                 _ => throw new ToolInputException($"Ferramenta desconhecida: {call.Name}."),
@@ -414,6 +489,9 @@ public sealed class AssistantTools(IAssistantHost host, WebTools? web = null, IA
             return new ToolResult(call.Id, "Erro: " + ex.Message, IsError: true);
         }
     }
+
+    private IAssistantPeers Peers() =>
+        peers ?? throw new ToolInputException("Aqui não há outras conversas do RootDock para consultar.");
 
     private async Task<string> RunCommandAsync(JsonElement input, CancellationToken ct)
     {

@@ -104,6 +104,9 @@ public sealed class DbService
 
     public int OpenCount => _open.Count;
 
+    /// <summary>As abas de banco abertas.</summary>
+    public IEnumerable<DbTab> Tabs => _open.Values;
+
     public int ConnectedCount => _open.Values.Count(t => t.State == DbTabState.Connected);
 
     public DbTab? Find(string? paneId) => paneId is not null && _open.TryGetValue(paneId, out var tab) ? tab : null;
