@@ -25,6 +25,14 @@ public partial class RdpLoginWindow : FluentWindow
             KindIcon.Symbol = SymbolRegular.FolderArrowUp20;
         }
 
+        else if (entry.Kind == SessionKind.Database)
+        {
+            Title = TitleBar.Title = "Banco de dados";
+            UserHint.Text = "Usuário do banco (ex.: root ou o usuário da aplicação).";
+            UserBox.ToolTip = "Usuário do MySQL/MariaDB";
+            KindIcon.Symbol = SymbolRegular.Database20;
+        }
+
         DialogCentering.KeepCentered(this);
         _saved = saved;
         HeaderText.Text = entry.Name;

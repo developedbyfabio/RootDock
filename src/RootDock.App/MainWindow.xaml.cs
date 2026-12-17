@@ -100,6 +100,15 @@ public partial class MainWindow : FluentWindow
         _vnc = new Vnc.VncService(_workspace, _vault, _sessions, Notify);
         _ftp = new FtpService(this, _vault, _sessions, _transfers, _transferHistory, Notify);
         _workspace.Vnc = _vnc;
+        _db = new Database.DbService(_workspace, this, _vault, _sessions, _serverLinks, Notify, _paths.DataDirectory);
+        _workspace.Db = _db;
+        _db.Changed += tab =>
+        {
+            if (ReferenceEquals(tab, _activeDb) || _db.Find(_workspace.ActivePaneId) == tab)
+            {
+                UpdateActiveDatabase(_workspace.ActiveSession);
+            }
+        };
         FilesView.Transfers = _transfers;
         _settings.FilesColumns ??= new();
         FilesView.Columns.Attach(_settings.FilesColumns, SaveSettings);
@@ -224,6 +233,12 @@ public partial class MainWindow : FluentWindow
         try
         {
             _sessions.Load(PreloadedSessions);
+            if (_sessions.Document.Unreadable.Count is > 0 and var hidden)
+            {
+                Log.Info($"Sessões: {hidden} sessão(ões) de uma versão mais nova foram preservadas no arquivo, mas não aparecem.");
+                _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () => Notify(
+                    $"{hidden} sessão(ões) foram criadas por uma versão mais nova do RootDock e não aparecem nesta. Elas continuam guardadas; atualize o RootDock para usá-las.", false));
+            }
         }
         catch (SessionStoreCorruptedException ex)
         {
@@ -533,6 +548,7 @@ public partial class MainWindow : FluentWindow
 
     private readonly Rdp.RdpService _rdp;
     private readonly Vnc.VncService _vnc;
+    private readonly Database.DbService _db;
     private readonly FtpService _ftp;
     private readonly ServerLinkFactory _serverLinks;
     private readonly Core.History.CommandHistory _history;
@@ -552,6 +568,10 @@ public partial class MainWindow : FluentWindow
         else if (entry.Kind == SessionKind.Ftp)
         {
             _ = _ftp.OpenAsync(entry);
+        }
+        else if (entry.Kind == SessionKind.Database)
+        {
+            _db.Open(entry);
         }
         else
         {
@@ -578,7 +598,7 @@ public partial class MainWindow : FluentWindow
             return;
         }
 
-        if (SessionEditorWindow.Edit(this, new SessionEntry { FolderPath = folder }, _sessions.Document.AllFolders(), _vault, isNew: true, _sessions.Document.Sessions) is not { } result)
+        if (SessionEditorWindow.Edit(this, new SessionEntry { FolderPath = folder }, _sessions.Document.AllFolders(), _vault, isNew: true, _sessions.Document.Sessions, _db.TestAsync) is not { } result)
         {
             return;
         }
@@ -594,6 +614,7 @@ public partial class MainWindow : FluentWindow
         else
         {
             Notify($"Já existe a sessão \"{entry.Name}\" com o mesmo servidor e usuário; ela foi usada em vez de criar outra.", false);
+            MoveLogins(result.Entry, entry); // a senha digitada na tela de nova sessão vale para a sessão que foi usada
             if (FindNode(TreeNodes(), n => n is SessionNode s && s.Session.Id == entry.Id) is { } existing)
             {
                 existing.IsSelected = true;
@@ -607,6 +628,31 @@ public partial class MainWindow : FluentWindow
         }
     }
 
+    /// <summary>Passa os logins guardados de uma sessão descartada para a que ficou.</summary>
+    private void MoveLogins(SessionEntry from, SessionEntry to)
+    {
+        if (from.Logins.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var logins = new SessionLogins(_vault);
+            foreach (var user in from.Logins.ToList())
+            {
+                logins.Save(to, user, logins.ReadPassword(from, user));
+            }
+
+            logins.DeleteAll(from);
+            _sessions.AddOrUpdate(to);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            Log.Error("Sessões: mover a senha para a sessão existente", ex);
+        }
+    }
+
     private void EditSession(SessionEntry entry)
     {
         if (!EnsureWritable())
@@ -614,7 +660,7 @@ public partial class MainWindow : FluentWindow
             return;
         }
 
-        if (SessionEditorWindow.Edit(this, entry, _sessions.Document.AllFolders(), _vault, isNew: false, _sessions.Document.Sessions) is { } result)
+        if (SessionEditorWindow.Edit(this, entry, _sessions.Document.AllFolders(), _vault, isNew: false, _sessions.Document.Sessions, _db.TestAsync) is { } result)
         {
             // Logins podem ter mudado enquanto o editor estava aberto (ex.: aviso "salvar login").
             if (_sessions.Document.Sessions.FirstOrDefault(s => s.Id == result.Entry.Id) is { } current)
@@ -843,7 +889,7 @@ public partial class MainWindow : FluentWindow
             }
         }
 
-        foreach (var entry in _rdp.OpenEntries.Concat(_vnc.OpenEntries))
+        foreach (var entry in _rdp.OpenEntries.Concat(_vnc.OpenEntries).Concat(_db.OpenEntries))
         {
             if (_sessions.Contains(entry.Id) && seen.Add(entry.Id))
             {
@@ -930,6 +976,7 @@ public partial class MainWindow : FluentWindow
         var text = QuickConnectBox.Text?.Trim() ?? "";
         // "telnet://equipamento[:porta]" abre em Telnet, "rdp://servidor" na Área de Trabalho Remota; o resto é SSH.
         var kind = SessionKind.Ssh;
+        var engine = Core.Database.DbEngine.MySql;
         Core.Ftp.FtpSecurity? ftpSecurity = null;
         if (text.StartsWith("telnet://", StringComparison.OrdinalIgnoreCase))
         {
@@ -952,6 +999,12 @@ public partial class MainWindow : FluentWindow
             ftpSecurity = text.StartsWith("ftps://", StringComparison.OrdinalIgnoreCase) ? Core.Ftp.FtpSecurity.Explicit : Core.Ftp.FtpSecurity.None;
             text = text[(text.IndexOf("://", StringComparison.Ordinal) + 3)..];
         }
+        else if (DatabaseScheme(text) is { } found)
+        {
+            kind = SessionKind.Database;
+            engine = found;
+            text = text[(text.IndexOf("://", StringComparison.Ordinal) + 3)..];
+        }
         else if (text.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase))
         {
             text = text["ssh://".Length..];
@@ -964,7 +1017,8 @@ public partial class MainWindow : FluentWindow
             return;
         }
 
-        var port = match.Groups["port"].Success ? int.Parse(match.Groups["port"].Value) : SessionEntry.DefaultPort(kind);
+        var port = match.Groups["port"].Success ? int.Parse(match.Groups["port"].Value)
+            : kind == SessionKind.Database ? Core.Database.DbDialect.For(engine).DefaultPort : SessionEntry.DefaultPort(kind);
         if (port is < 1 or > 65535)
         {
             _ = ShowMessage("Conexão rápida", "Porta inválida (1 a 65535).");
@@ -976,7 +1030,7 @@ public partial class MainWindow : FluentWindow
 
         // Se a sessão já existe salva, usa a configuração dela (chave, ambiente, senha salva).
         var saved = _sessions.Document.Sessions.FirstOrDefault(s =>
-            s.Kind == kind &&
+            s.Kind == kind && (kind != SessionKind.Database || s.DatabaseEngine == engine) &&
             s.Host.Equals(host, StringComparison.OrdinalIgnoreCase) && s.Port == port &&
             (user is null || string.Equals(s.Username, user, StringComparison.Ordinal)));
 
@@ -987,9 +1041,23 @@ public partial class MainWindow : FluentWindow
             Host = host,
             Port = port,
             Username = user,
+            DatabaseEngine = engine,
             Ftp = ftpSecurity is { } security ? new Core.Ftp.FtpSettings { Security = security } : null,
         });
         QuickConnectBox.Text = "";
+    }
+
+    /// <summary>mysql://, postgres://, sqlserver://...: qual banco o endereço da conexão rápida pede.</summary>
+    private static Core.Database.DbEngine? DatabaseScheme(string text)
+    {
+        var end = text.IndexOf("://", StringComparison.Ordinal);
+        return end < 0 ? null : text[..end].ToLowerInvariant() switch
+        {
+            "mysql" or "mariadb" => Core.Database.DbEngine.MySql,
+            "postgres" or "postgresql" or "pgsql" => Core.Database.DbEngine.PostgreSql,
+            "sqlserver" or "mssql" => Core.Database.DbEngine.SqlServer,
+            _ => null,
+        };
     }
 
     private void FocusQuickConnect()
@@ -1066,8 +1134,32 @@ public partial class MainWindow : FluentWindow
 
     private static string Plural(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
 
+    /// <summary>A aba de banco de dados em foco (a aba lateral "Arquivos" vira "Banco" e mostra a estrutura dela).</summary>
+    private Database.DbTab? _activeDb;
+    private readonly HashSet<string> _autoSwitchedToDb = [];
+
+    private void UpdateActiveDatabase(TerminalSession? session)
+    {
+        var tab = session is null ? _db.Find(_workspace.ActivePaneId) : null;
+        var changed = !ReferenceEquals(tab, _activeDb);
+        _activeDb = tab;
+        FilesTabText.Text = tab is null ? "Arquivos" : "Banco";
+        FilesTabIcon.Symbol = tab is null ? Wpf.Ui.Controls.SymbolRegular.FolderOpen20 : Wpf.Ui.Controls.SymbolRegular.Database20;
+        DbView.Show(_db, tab);
+        if (tab is { State: Database.DbTabState.Connected } && _autoSwitchedToDb.Add(tab.Id))
+        {
+            FilesTab.IsChecked = true; // como nos arquivos do SSH: ao conectar, mostra a estrutura
+        }
+
+        if (changed || tab is not null)
+        {
+            OnSideTabChanged(this, new RoutedEventArgs());
+        }
+    }
+
     private void UpdateActiveStatus(TerminalSession? session)
     {
+        UpdateActiveDatabase(session);
         // Barra de status e painel de arquivos acompanham o terminal ativo.
         ServerBar.DataContext = session?.ServerStatus;
         ServerBar.Visibility = session?.ServerStatus is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -1173,8 +1265,11 @@ public partial class MainWindow : FluentWindow
         }
 
         var files = FilesTab.IsChecked == true;
+        var database = files && _activeDb is not null;
+        DbView.Visibility = database ? Visibility.Visible : Visibility.Collapsed;
+        files &= !database;
         FilesView.Visibility = files ? Visibility.Visible : Visibility.Collapsed;
-        SessionsView.Visibility = files ? Visibility.Collapsed : Visibility.Visible;
+        SessionsView.Visibility = files || database ? Visibility.Collapsed : Visibility.Visible;
         if (files)
         {
             FilesView.Activate();
@@ -1302,6 +1397,7 @@ public partial class MainWindow : FluentWindow
         _editor.Dispose();
         _rdp.CloseAll();
         _vnc.CloseAll();
+        _db.CloseAll();
         _workspace.CloseAll();
     }
 

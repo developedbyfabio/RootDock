@@ -42,6 +42,58 @@ public sealed class StorageTests : IDisposable
         Assert.Equal("{ isto não é json", File.ReadAllText(path));
     }
 
+    /// <summary>Um tipo de sessão criado por uma versão mais nova não derruba as outras, e não se perde ao gravar.</summary>
+    [Fact]
+    public void SessionStore_keeps_sessions_it_cannot_read()
+    {
+        var path = Path.Combine(_dir, "sessions.json");
+        File.WriteAllText(path, """
+            {
+              "version": 1,
+              "folders": [ "Clientes" ],
+              "sessions": [
+                { "id": "11111111-1111-1111-1111-111111111111", "name": "web", "kind": "Ssh", "host": "web.exemplo", "port": 22, "folderPath": "Clientes" },
+                { "id": "22222222-2222-2222-2222-222222222222", "name": "do futuro", "kind": "Holograma", "host": "x.exemplo", "port": 1, "novidade": { "a": [1, 2] } },
+                { "id": "33333333-3333-3333-3333-333333333333", "name": "banco", "kind": "Database", "databaseEngine": "PostgreSql", "host": "pg.exemplo", "port": 5432 }
+              ],
+              "manualOrder": true
+            }
+            """);
+        var store = new SessionStore(path);
+
+        var loaded = store.Load();
+        Assert.Equal(["web", "banco"], loaded.Sessions.Select(s => s.Name));
+        Assert.Equal(RootDock.Core.Database.DbEngine.PostgreSql, loaded.Sessions[1].DatabaseEngine);
+        Assert.True(loaded.ManualOrder);
+        Assert.Equal(["Clientes"], loaded.Folders);
+        Assert.Single(loaded.Unreadable);
+
+        loaded.Sessions[0].Name = "web 2";
+        store.Save(loaded);
+
+        var text = File.ReadAllText(path);
+        Assert.Contains("\"kind\": \"Holograma\"", text);
+        Assert.Contains("\"novidade\"", text);
+        Assert.Contains("\"databaseEngine\": \"PostgreSql\"", text);
+        var again = store.Load();
+        Assert.Equal(["web 2", "banco"], again.Sessions.Select(s => s.Name));
+        Assert.Single(again.Unreadable);
+        store.Save(again);
+        Assert.Single(store.Load().Unreadable); // gravar de novo não duplica nem perde
+    }
+
+    [Fact]
+    public void SessionStore_reads_files_without_sessions_and_rejects_non_objects()
+    {
+        var path = Path.Combine(_dir, "sessions.json");
+        File.WriteAllText(path, "{ \"version\": 1 }");
+        Assert.Empty(new SessionStore(path).Load().Sessions);
+        File.WriteAllText(path, "[1, 2]");
+        Assert.Throws<SessionStoreCorruptedException>(() => new SessionStore(path).Load());
+        File.WriteAllText(path, "{ \"sessions\": [ { \"name\": \"a\", \"port\": \"texto\" ] }");
+        Assert.Throws<SessionStoreCorruptedException>(() => new SessionStore(path).Load());
+    }
+
     [Fact]
     public void KnownHosts_trust_then_detect_changed_key()
     {

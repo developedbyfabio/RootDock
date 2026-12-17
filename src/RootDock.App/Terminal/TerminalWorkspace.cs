@@ -155,17 +155,19 @@ public sealed class TerminalWorkspace
     public void Send(object payload) => Post(JsonSerializer.Serialize(payload));
 
     /// <summary>Terminais, Áreas de Trabalho Remotas e VNC abertos (editores e reproduções não contam).</summary>
-    public int OpenCount => _sessions.Count + (Rdp?.OpenCount ?? 0) + (Vnc?.OpenCount ?? 0);
+    public int OpenCount => _sessions.Count + (Rdp?.OpenCount ?? 0) + (Vnc?.OpenCount ?? 0) + (Db?.OpenCount ?? 0);
 
     /// <summary>Abas de RDP/VNC abriram, fecharam ou mudaram de estado (atualiza a barra de status).</summary>
     internal void NotifySessionsChanged() => SessionsChanged?.Invoke();
 
     public IEnumerable<TerminalSession> Sessions => _sessions.Values;
 
-    public int ConnectedCount => _sessions.Values.Count(s => s.State == TerminalState.Connected) + (Rdp?.ConnectedCount ?? 0) + (Vnc?.ConnectedCount ?? 0);
+    public int ConnectedCount => _sessions.Values.Count(s => s.State == TerminalState.Connected) + (Rdp?.ConnectedCount ?? 0) + (Vnc?.ConnectedCount ?? 0) + (Db?.ConnectedCount ?? 0);
 
     /// <summary>Abas de VNC.</summary>
     public Vnc.VncService? Vnc { get; set; }
+
+    public Database.DbService? Db { get; set; }
 
     /// <summary>Abas de Área de Trabalho Remota.</summary>
     public Rdp.RdpService? Rdp { get; set; }
@@ -583,6 +585,11 @@ public sealed class TerminalWorkspace
         var id = msg.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String ? idProp.GetString() : null;
         var session = id is not null && _sessions.TryGetValue(id, out var s) ? s : null;
         if (type is not null && type.StartsWith("rdp", StringComparison.Ordinal) && Rdp?.Handle(type, id, msg) == true)
+        {
+            return;
+        }
+
+        if (type is not null && Db?.Handle(type, id, msg) == true)
         {
             return;
         }

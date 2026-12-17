@@ -143,8 +143,8 @@
                     </RadioButton>
                     <RadioButton x:Name="FilesTab" Style="{StaticResource SideTab}" GroupName="Side" Checked="OnSideTabChanged">
                         <StackPanel Orientation="Horizontal">
-                            <ui:SymbolIcon Symbol="FolderOpen20" Margin="0,0,6,0" FontSize="15" />
-                            <TextBlock Text="Arquivos" FontWeight="SemiBold" />
+                            <ui:SymbolIcon x:Name="FilesTabIcon" Symbol="FolderOpen20" Margin="0,0,6,0" FontSize="15" />
+                            <TextBlock x:Name="FilesTabText" Text="Arquivos" FontWeight="SemiBold" />
                         </StackPanel>
                     </RadioButton>
                 </UniformGrid>
@@ -152,6 +152,7 @@
 
                 <Grid>
                 <views:FilesPanel x:Name="FilesView" Visibility="Collapsed" />
+                <views:DbPanel x:Name="DbView" Visibility="Collapsed" />
 
                 <DockPanel x:Name="SessionsView">
                 <Grid DockPanel.Dock="Top" Margin="8,8,8,6">

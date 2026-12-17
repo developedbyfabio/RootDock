@@ -332,6 +332,9 @@ function showTerminalMenu(pane, x, y) {
       return;
     }
     const r = button.getBoundingClientRect();
-    openPopupMenu(exportMenuItems(activeTerminal()), r.right - 280, r.bottom + 4, button);
+    const pane = activeTab && activeTab.activePane;
+    // Numa aba de banco, salvar é o resultado ou o script; no resto, o conteúdo do terminal.
+    if (pane && pane.kind === 'db') openPopupMenu(pane.exportMenuItems(), r.right - 330, r.bottom + 4, button);
+    else openPopupMenu(exportMenuItems(activeTerminal()), r.right - 280, r.bottom + 4, button);
   });
 })();

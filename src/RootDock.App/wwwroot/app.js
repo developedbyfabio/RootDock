@@ -1393,7 +1393,7 @@ function wireLayoutMenu() {
 function setFontSize(size) {
   settings.fontSize = Math.min(32, Math.max(8, size));
   for (const pane of panes.values()) {
-    if (pane.kind === 'editor') pane.setFontSize(settings.fontSize);
+    if (pane.kind === 'editor' || pane.kind === 'db') pane.setFontSize(settings.fontSize);
     else if (pane.term) pane.term.options.fontSize = settings.fontSize;
     pane.scheduleFit();
   }
@@ -1731,7 +1731,7 @@ function onHostMessage(raw) {
       break;
     default:
       if (msg.type === 'restoreOffer') showRestoreOffer(msg.names);
-      else if (!handleEditorMessage(msg) && !handleRdpMessage(msg) && !handleReplayMessage(msg) && !handleVncMessage(msg) && !handleSnapMessage(msg) && !handleThemeMessage(msg) && !handleScreensaverMessage(msg)) console.warn('mensagem desconhecida', msg);
+      else if (!handleEditorMessage(msg) && !handleRdpMessage(msg) && !handleReplayMessage(msg) && !handleVncMessage(msg) && !handleDbMessage(msg) && !handleSnapMessage(msg) && !handleThemeMessage(msg) && !handleScreensaverMessage(msg)) console.warn('mensagem desconhecida', msg);
   }
 }
 

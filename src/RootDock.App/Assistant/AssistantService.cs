@@ -1,3 +1,4 @@
+using RootDock.App.Database;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -73,7 +74,7 @@ public sealed partial class AssistantService : IDisposable
     private readonly AssistantRunbookStore _runbook;
     private readonly AssistantImageStore _images;
     private readonly AssistantCheckpointStore _checkpoints;
-    private readonly Dictionary<TerminalSession, Conversation> _conversations = [];
+    private readonly Dictionary<object, Conversation> _conversations = [];
 
     private Conversation? _shown;
     private ClaudeCodeStatus? _claudeStatus;
@@ -147,17 +148,55 @@ public sealed partial class AssistantService : IDisposable
     /// <summary>A conversa da aba em foco (criada na primeira vez); null se o assistente não age nesse tipo de aba.</summary>
     private Conversation? ForActiveTab()
     {
-        if (_workspace.ActiveSession is not { IsDisposed: false } session || !Supported(session))
+        if (ActiveTarget() is not { } target)
         {
             return null;
         }
 
-        if (!_conversations.TryGetValue(session, out var conversation))
+        if (!_conversations.TryGetValue(target.Key, out var conversation))
         {
-            _conversations[session] = conversation = new Conversation(this, session);
+            _conversations[target.Key] = conversation = new Conversation(this, target);
         }
 
         return conversation;
+    }
+
+    /// <summary>A aba em foco em que o assistente age: terminal SSH, terminal local ou banco de dados.</summary>
+    private Target? ActiveTarget()
+    {
+        if (_workspace.ActiveSession is { } session)
+        {
+            return !session.IsDisposed && Supported(session) ? new Target(session) : null;
+        }
+
+        return _workspace.Db?.Find(_workspace.ActivePaneId) is { } database ? new Target(database) : null;
+    }
+
+    private static bool Usable(Target target) =>
+        target.Db is { } database ? database.State == DbTabState.Connected : Usable(target.Terminal!);
+
+    /// <summary>Onde uma conversa age: uma aba de terminal ou uma aba de banco de dados.</summary>
+    private sealed class Target
+    {
+        public Target(TerminalSession terminal) => Terminal = terminal;
+
+        public Target(DbTab database) => Db = database;
+
+        public TerminalSession? Terminal { get; }
+
+        public DbTab? Db { get; }
+
+        public object Key => (object?)Terminal ?? Db!;
+
+        public bool IsLocalShell => Terminal?.IsLocalShell == true;
+
+        public SessionEntry Entry => Terminal?.Entry ?? Db!.Entry;
+
+        public string? TerminalDirectory => Terminal?.TerminalDirectory;
+
+        /// <summary>A aba foi fechada de vez (uma aba de banco só desconectada ainda pode reconectar).</summary>
+        public bool IsGone(TerminalWorkspace workspace) =>
+            Terminal is { } terminal ? terminal.IsDisposed : workspace.Db?.Find(Db!.Id) is null;
     }
 
     /// <summary>Aba trocada, fechada ou reconectada: mostra a conversa da aba em foco e descarta as de abas fechadas.</summary>
@@ -169,7 +208,7 @@ public sealed partial class AssistantService : IDisposable
             return;
         }
 
-        foreach (var closed in _conversations.Keys.Where(s => s.IsDisposed).ToList())
+        foreach (var closed in _conversations.Where(c => c.Value.Session.IsGone(_workspace)).Select(c => c.Key).ToList())
         {
             _conversations.Remove(closed, out var gone);
             gone!.Dispose();
@@ -662,7 +701,8 @@ public sealed partial class AssistantService : IDisposable
         return new OpenAiChatModel(Http, baseUrl, key ?? "", model);
     }
 
-    private string SystemPrompt(TerminalSession session) => session.IsLocalShell ? LocalSystemPrompt(session) : RemoteSystemPrompt();
+    private string SystemPrompt(Target target) =>
+        target.Db is { } db ? DatabaseSystemPrompt(db.Dialect) : target.IsLocalShell ? LocalSystemPrompt(target.Terminal!) : RemoteSystemPrompt();
 
     private string RemoteSystemPrompt() =>
         "Você é o assistente do RootDock, um cliente SSH para Windows. A pessoa administra servidores e desenvolve sistemas " +
@@ -788,8 +828,14 @@ public sealed partial class AssistantService : IDisposable
             : "Modo atual: perguntar tudo. Cada comando ou alteração abre um botão de confirmação na tela dela: chame a ferramenta " +
               "normalmente, sem perguntar antes no texto; o botão já é a pergunta.";
 
-    private static string Context(TerminalSession session)
+    private static string Context(Target target)
     {
+        if (target.Db is { } database)
+        {
+            return DatabaseContext(database);
+        }
+
+        var session = target.Terminal!;
         var entry = session.Entry;
         if (session.IsLocalShell)
         {
@@ -844,7 +890,8 @@ public sealed partial class AssistantService : IDisposable
         }
 
         var session = _workspace.ActiveSession;
-        var usable = session is not null && Supported(session) && session.State == TerminalState.Connected;
+        var database = session is null ? _workspace.Db?.Find(_workspace.ActivePaneId) : null;
+        var usable = database is not null ? database.State == DbTabState.Connected : session is not null && Supported(session) && session.State == TerminalState.Connected;
         Send(new
         {
             type = "state",
@@ -855,11 +902,14 @@ public sealed partial class AssistantService : IDisposable
             showInTerminal = _settings.ShowInTerminal,
             provider = Provider.Id,
             target = usable
-                ? session!.IsLocalShell
-                    ? new { label = "Este computador", name = session.Entry.Name, production = false, local = true }
-                    : new { label = $"{session.SshUsername}@{session.Entry.Host}", name = session.Entry.Name, production = session.Entry.Environment == SessionEnvironment.Production, local = false }
+                ? database is not null
+                    ? new { label = $"{database.User}@{database.Entry.Host} · banco", name = database.Entry.Name, production = database.Entry.Environment == SessionEnvironment.Production, local = false, database = true }
+                : session!.IsLocalShell
+                    ? new { label = "Este computador", name = session.Entry.Name, production = false, local = true, database = false }
+                    : new { label = $"{session.SshUsername}@{session.Entry.Host}", name = session.Entry.Name, production = session.Entry.Environment == SessionEnvironment.Production, local = false, database = false }
                 : null,
             targetHint = usable ? null
+                : database is not null ? "A aba do banco não está conectada."
                 : session is null ? "Nenhuma aba de terminal em foco."
                 : session is { IsLocalShell: true, LocalShellKind: LocalShellKind.Wsl } ? "O assistente ainda não age em abas WSL."
                 : Supported(session) ? "A aba em foco não está conectada."
@@ -1102,12 +1152,13 @@ public sealed partial class AssistantService : IDisposable
         private DateTime _created = DateTime.UtcNow;
         private int _savedCount;
 
-        public Conversation(AssistantService owner, TerminalSession session)
+        public Conversation(AssistantService owner, Target target)
         {
             _owner = owner;
-            Session = session;
+            Session = target;
+            var session = target.Terminal;
             Action<string> note = text => Emit(new { type = "note", text });
-            Action<string> remember = text => owner._memory.Append(ServerKey(session), text);
+            Action<string> remember = text => owner._memory.Append(ServerKey(target), text);
             Action<string, byte[]?> beforeChange = (path, previous) =>
             {
                 lock (_changes)
@@ -1116,13 +1167,14 @@ public sealed partial class AssistantService : IDisposable
                 }
             };
             Action<IReadOnlyList<AssistantTask>> showTasks = tasks => Emit(new { type = "tasks", items = tasks.Select(t => new { title = t.Title, status = t.Status }) });
-            _host = session.IsLocalShell
+            _host = target.Db is { } database ? new DbHost(owner._workspace.Db!, database, owner._dispatcher, () => owner._settings.ShowInTerminal, remember, showTasks)
+                : session!.IsLocalShell
                 ? new LocalHost(session, owner._dispatcher, () => owner._settings.ShowInTerminal, note, remember, beforeChange, showTasks)
                 : new SessionHost(session, owner._dispatcher, () => owner._settings.ShowInTerminal, note, remember, beforeChange, showTasks);
-            _runner = new AssistantToolRunner(new AssistantTools(_host, Web, owner.Macros), this) { Mode = owner.Mode, Blocked = () => owner.BlockedPatterns(ServerKey(session)) };
+            _runner = new AssistantToolRunner(new AssistantTools(_host, Web, owner.Macros), this) { Mode = owner.Mode, Blocked = () => owner.BlockedPatterns(ServerKey(target)) };
         }
 
-        public TerminalSession Session { get; }
+        public Target Session { get; }
 
         /// <summary>Identificador desta conversa no histórico (muda ao começar uma nova).</summary>
         public string Id { get; private set; } = Guid.NewGuid().ToString("N");
@@ -1145,11 +1197,12 @@ public sealed partial class AssistantService : IDisposable
         public long BusySince { get; private set; }
 
         /// <summary>A quem pertencem as anotações, o diário e o histórico: o servidor ("host:porta") ou este computador.</summary>
-        public static string ServerKey(TerminalSession session) =>
-            session.IsLocalShell ? "este-computador" : $"{session.Entry.Host}:{session.Entry.Port}";
+        public static string ServerKey(Target session) =>
+            session.Db is not null ? $"banco-{session.Entry.Host}:{session.Entry.Port}"
+            : session.IsLocalShell ? "este-computador" : $"{session.Entry.Host}:{session.Entry.Port}";
 
         /// <summary>Como esse dono aparece na tela de regras e no histórico.</summary>
-        public static string ServerName(TerminalSession session) => session.IsLocalShell ? "este computador" : session.Entry.Name;
+        public static string ServerName(Target session) => session.IsLocalShell ? "este computador" : session.Entry.Name;
 
         private bool Shown => ReferenceEquals(_owner._shown, this);
 

@@ -265,7 +265,7 @@ function snapWrap(line, columns) {
 
 function snapRows(model, opts) {
   const lines = model.lines.map((l, i) => ({
-    number: model.kind === 'editor' ? l.number : i + 1,
+    number: model.kind === 'editor' ? l.number : model.kind === 'db' ? 0 : i + 1, // comando + tabela: numerar as linhas não ajuda
     runs: l.runs.map((r) => ({ ...r })),
   }));
   if (opts.mask) lines.forEach(snapMaskLine);
@@ -827,6 +827,7 @@ function openSnap(pane) {
   let model = null;
   try {
     if (pane && pane.kind === 'editor' && pane.editor) model = snapFromEditor(pane);
+    else if (pane && pane.kind === 'db') model = pane.snapModel();
     else if (pane && pane.term && !pane.kind) model = snapFromTerminal(pane);
   } catch (err) {
     console.error('print do código', err);
@@ -902,7 +903,7 @@ const SNAP_BUTTON = document.querySelector('[data-action="snap"]');
 function updateSnapButton() {
   if (!SNAP_BUTTON) return;
   const p = activeTab && activeTab.activePane;
-  SNAP_BUTTON.disabled = !(p && (p.kind === 'editor' || (p.term && !p.kind)));
+  SNAP_BUTTON.disabled = !(p && (p.kind === 'editor' || p.kind === 'db' || (p.term && !p.kind)));
 }
 
 if (SNAP_BUTTON) {

@@ -8,6 +8,10 @@
     <PackageReference Include="BouncyCastle.Cryptography" />
     <PackageReference Include="System.IO.Ports" />
     <PackageReference Include="FluentFTP" />
+    <PackageReference Include="MySqlConnector" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Anthropic" />
   </ItemGroup>
   <ItemGroup>

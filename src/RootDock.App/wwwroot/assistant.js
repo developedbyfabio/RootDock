@@ -14,6 +14,14 @@
   const modeBox = $('mode');
   const banner = $('banner');
 
+  // Numa aba de banco as mesmas ferramentas fazem outra coisa: os nomes acompanham.
+  const DB_TOOL_LABELS = {
+    run_command: 'Consulta',
+    type_in_terminal: 'Rodar na grade / escrever no editor',
+    read_terminal: 'Ler o editor',
+    read_file: 'Ver estrutura da tabela',
+    list_directory: 'Listar bancos e tabelas',
+  };
   const TOOL_LABELS = {
     run_command: 'Comando',
     type_in_terminal: 'Digitar no terminal',
@@ -504,7 +512,7 @@
     el.innerHTML = '<button class="tool-head"><span class="tool-dot"></span><span class="tool-kind"></span><span class="tool-summary"></span><span class="tool-state">rodando</span></button>' +
       '<div class="tool-box"><div class="tool-row tool-in"><span class="tool-tag">IN</span><pre></pre></div>' +
       '<div class="tool-row tool-out"><span class="tool-tag">OUT</span><pre></pre></div></div>';
-    el.querySelector('.tool-kind').textContent = TOOL_LABELS[msg.name] || msg.name;
+    el.querySelector('.tool-kind').textContent = (place === 'database' && DB_TOOL_LABELS[msg.name]) || TOOL_LABELS[msg.name] || msg.name;
     if (msg.name === 'run_command' || msg.name === 'type_in_terminal') {
       el.classList.add('shell');
       el.querySelector('.tool-in pre').textContent = msg.summary || '';
@@ -1505,13 +1513,28 @@
         'Quais programas estão usando mais memória agora?',
       ],
     },
+    database: {
+      title: 'Como posso ajudar neste banco de dados?',
+      text: 'Esta aba é um banco de dados: eu consulto por uma conexão somente leitura e explico o resultado. O que altera dados eu escrevo no editor, e quem executa é você.',
+      placeholder: 'Peça algo sobre este banco (Ctrl+V cola um print)',
+      examples: [
+        'Quais são as maiores tabelas deste banco?',
+        'Veja o erro do último comando que rodei e me diga a causa.',
+        'Monte um UPDATE seguro, com transação e conferência, para o que eu descrever.',
+      ],
+    },
   };
   let place = 'server';
   function applyPlace(local) {
-    const next = local ? 'local' : 'server';
+    const next = local === 'database' ? 'database' : local ? 'local' : 'server';
     if (next === place) return;
     place = next;
     const texts = places[next];
+    const toggle = $('show-terminal');
+    toggle.querySelector('span').textContent = next === 'database' ? 'Na grade' : 'No terminal';
+    toggle.title = next === 'database'
+      ? 'Mostrar na grade: as consultas que a IA faz para investigar também aparecem na grade da aba, e você acompanha. Desligado, só a consulta final que ela entregar aparece.'
+      : 'Mostrar no terminal: os comandos da IA são digitados no terminal aberto, e você acompanha a saída ao vivo. Desligado, rodam por fora, num canal próprio.';
     $('welcome-title').textContent = texts.title;
     $('welcome-text').textContent = texts.text;
     input.placeholder = texts.placeholder;
@@ -1531,7 +1554,7 @@
       ? next.target.label + ' · ' + next.target.name + (next.target.production ? ' · PRODUÇÃO' : '')
       : next.targetHint || '';
     target.title = target.textContent;
-    applyPlace(!!(next.target && next.target.local));
+    applyPlace(next.target && next.target.database ? 'database' : !!(next.target && next.target.local));
 
     $('show-terminal').setAttribute('aria-pressed', next.showInTerminal ? 'true' : 'false');
     modeBox.value = next.mode;

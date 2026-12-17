@@ -116,6 +116,7 @@ public partial class MainWindow
         var editors = _workspace.Editors?.ForgetAll() ?? 0;
         _rdp.CloseAll();
         _vnc.CloseAll();
+        _db.CloseAll();
         Notify(editors > 0
             ? $"A área das abas foi recarregada após uma falha do WebView2. Terminais reabertos; {editors} editor(es), RDP e VNC foram fechados."
             : "A área das abas foi recarregada após uma falha do WebView2. Os terminais foram reabertos.", true);

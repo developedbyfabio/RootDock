@@ -309,12 +309,12 @@ public partial class MainWindow
         }
 
         // Área de Trabalho Remota abre na própria aba; os terminais vão juntos para a grade.
-        foreach (var graphical in entries.Where(e => e.Kind is SessionKind.Rdp or SessionKind.Vnc or SessionKind.Ftp))
+        foreach (var graphical in entries.Where(e => e.Kind is SessionKind.Rdp or SessionKind.Vnc or SessionKind.Ftp or SessionKind.Database))
         {
             Connect(graphical);
         }
 
-        var terminals = entries.Where(e => e.Kind is not (SessionKind.Rdp or SessionKind.Vnc or SessionKind.Ftp)).ToList();
+        var terminals = entries.Where(e => e.Kind is not (SessionKind.Rdp or SessionKind.Vnc or SessionKind.Ftp or SessionKind.Database)).ToList();
         if (terminals.Count == 0)
         {
             return;
@@ -391,6 +391,8 @@ public partial class MainWindow
     /// </summary>
     private static bool SameConnection(SessionEntry a, SessionEntry b) =>
         a.Kind == b.Kind &&
+        a.DatabaseEngine == b.DatabaseEngine &&
+        string.Equals(Blank(a.Database), Blank(b.Database), StringComparison.Ordinal) &&
         a.LocalShell == b.LocalShell &&
         string.Equals(a.Host?.Trim(), b.Host?.Trim(), StringComparison.OrdinalIgnoreCase) &&
         a.Port == b.Port &&

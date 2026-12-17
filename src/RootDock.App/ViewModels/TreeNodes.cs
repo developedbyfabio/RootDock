@@ -80,6 +80,7 @@ public sealed class SessionNode : TreeNode
         SessionKind.Serial => "SERIAL",
         SessionKind.Rdp => "RDP",
         SessionKind.Vnc => "VNC",
+        SessionKind.Database => "Banco de dados",
         SessionKind.Ftp => Session.Ftp?.Security == Core.Ftp.FtpSecurity.None ? "FTP" : "FTPS",
         _ => "",
     };

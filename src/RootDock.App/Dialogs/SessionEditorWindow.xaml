@@ -3,7 +3,7 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  Title="Sessão"
-                 Width="580"
+                 Width="690"
                  SizeToContent="Height"
                  ResizeMode="NoResize"
                  WindowStartupLocation="CenterOwner"
@@ -46,7 +46,7 @@
             <Setter Property="Foreground" Value="{DynamicResource RdTextDim}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="Margin" Value="0,0,8,8" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
@@ -82,7 +82,7 @@
         <ui:TitleBar x:Name="TitleBar" Title="Sessão" ShowMaximize="False" ShowMinimize="False" />
 
         <!-- Protocolo -->
-        <StackPanel Orientation="Horizontal" Margin="24,0,24,10">
+        <WrapPanel Margin="24,0,16,2">
             <RadioButton x:Name="SshKind" Style="{StaticResource KindPill}" GroupName="Kind" Tag="Ssh" Checked="OnKindChanged"
                          ToolTip="Terminal seguro (criptografado), com arquivos, túneis e chaves">
                 <StackPanel Orientation="Horizontal">
@@ -125,7 +125,14 @@
                     <TextBlock Text="FTP" VerticalAlignment="Center" />
                 </StackPanel>
             </RadioButton>
-        </StackPanel>
+            <RadioButton x:Name="DbKind" Style="{StaticResource KindPill}" GroupName="Kind" Tag="Database" Checked="OnKindChanged"
+                         ToolTip="Banco de dados MySQL ou MariaDB: editor SQL, resultados e estrutura numa aba">
+                <StackPanel Orientation="Horizontal">
+                    <ui:SymbolIcon Symbol="Database20" FontSize="16" Margin="0,0,7,0" />
+                    <TextBlock Text="Banco" VerticalAlignment="Center" />
+                </StackPanel>
+            </RadioButton>
+        </WrapPanel>
 
         <!-- Simples / Avançado -->
         <Border Margin="24,0,24,8" BorderBrush="{DynamicResource RdBorder}" BorderThickness="0,0,0,1">
@@ -159,6 +166,21 @@
                 <ComboBox Grid.Column="1" x:Name="FolderBox" IsEditable="True" />
             </Grid>
 
+            <Grid x:Name="EngineField" Margin="0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Tipo de banco" Style="{StaticResource FieldLabel}" />
+                <ComboBox Grid.Column="1" x:Name="EngineBox" SelectionChanged="OnEngineChanged" AutomationProperties.Name="Tipo de banco"
+                          ToolTip="Qual banco é. Entre MySQL e MariaDB o RootDock descobre sozinho ao conectar.">
+                    <ComboBoxItem Content="MySQL / MariaDB" Tag="MySql" />
+                    <ComboBoxItem Content="PostgreSQL" Tag="PostgreSql" />
+                    <ComboBoxItem Content="SQL Server" Tag="SqlServer" />
+                    <ComboBoxItem Content="SQLite (arquivo neste computador)" Tag="Sqlite" />
+                </ComboBox>
+            </Grid>
+
             <Grid x:Name="HostField" Margin="0,4">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="140" />
@@ -166,10 +188,12 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="90" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="Servidor" Style="{StaticResource FieldLabel}" />
+                <TextBlock x:Name="HostLabel" Text="Servidor" Style="{StaticResource FieldLabel}" />
                 <ui:TextBox Grid.Column="1" x:Name="HostBox" PlaceholderText="IP ou nome do host" />
-                <TextBlock Grid.Column="2" Text="Porta" Margin="12,0,8,0" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" x:Name="PortLabel" Text="Porta" Margin="12,0,8,0" VerticalAlignment="Center" />
                 <ui:TextBox Grid.Column="3" x:Name="PortBox" Text="22" />
+                <ui:Button Grid.Column="2" Grid.ColumnSpan="2" x:Name="BrowseDatabaseButton" Content="Procurar..." Margin="8,0,0,0" Visibility="Collapsed"
+                           HorizontalAlignment="Stretch" Click="OnBrowseDatabase" ToolTip="Escolher o arquivo do banco SQLite" />
             </Grid>
 
             <Grid x:Name="SerialPortField" Margin="0,4">
@@ -232,6 +256,17 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="Usuário" Style="{StaticResource FieldLabel}" />
                 <ui:TextBox Grid.Column="1" x:Name="UserBox" PlaceholderText="Vazio = pedir no terminal ao conectar" />
+            </Grid>
+
+            <Grid x:Name="PasswordField" Margin="0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Senha" Style="{StaticResource FieldLabel}" />
+                <ui:PasswordBox Grid.Column="1" x:Name="PasswordBox" PlaceholderText="Fica guardada no Cofre do Windows"
+                                ToolTip="A senha não vai para o arquivo de sessões: fica no Cofre de Credenciais do Windows, protegida pela sua conta."
+                                AutomationProperties.Name="Senha do banco" />
             </Grid>
 
             <Grid x:Name="RdpOptionsField" Margin="0,4">
@@ -367,12 +402,21 @@
                 <ComboBox Grid.Column="3" x:Name="BranchBox" IsEditable="True" ToolTip="Filial, unidade ou site" />
             </Grid>
 
+            <Grid x:Name="DatabaseField" Margin="0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="140" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="DatabaseLabel" Text="Banco (opcional)" Style="{StaticResource FieldLabel}" />
+                <ui:TextBox Grid.Column="1" x:Name="DatabaseBox" PlaceholderText="Vazio = escolher depois (USE ou na lista de bancos)" />
+            </Grid>
+
             <Grid x:Name="JumpField" Margin="0,4">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="140" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="Bastion (ProxyJump)" Style="{StaticResource FieldLabel}" />
+                <TextBlock x:Name="JumpLabel" Text="Bastion (ProxyJump)" Style="{StaticResource FieldLabel}" />
                 <ComboBox Grid.Column="1" x:Name="JumpBox" DisplayMemberPath="Name"
                           ToolTip="Entra primeiro nesta outra sessão e, a partir dela, neste servidor (servidores sem acesso direto)" />
             </Grid>
@@ -387,12 +431,22 @@
             </Grid>
 
             <TextBlock x:Name="ErrorText" Foreground="{DynamicResource RdProd}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+            <Border x:Name="TestResult" Margin="0,8,0,0" Padding="10,7" CornerRadius="6" BorderThickness="1" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal">
+                    <ui:SymbolIcon x:Name="TestIcon" FontSize="16" Margin="0,0,8,0" VerticalAlignment="Top" />
+                    <TextBlock x:Name="TestText" TextWrapping="Wrap" MaxWidth="560" />
+                </StackPanel>
+            </Border>
         </StackPanel>
 
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="24,0,24,20">
+        <DockPanel Margin="24,0,24,20" LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
             <ui:Button Content="Cancelar" IsCancel="True" Margin="0,0,8,0" MinWidth="96" Click="OnCancel" />
             <ui:Button x:Name="SecondaryButton" Margin="0,0,8,0" MinWidth="96" Click="OnSecondary" />
             <ui:Button x:Name="PrimaryButton" IsDefault="True" Appearance="Primary" MinWidth="110" Click="OnPrimary" />
-        </StackPanel>
+            </StackPanel>
+            <ui:Button x:Name="TestButton" Content="Testar conexão" Icon="{ui:SymbolIcon PlugConnected20}" Visibility="Collapsed" Click="OnTest"
+                       HorizontalAlignment="Left" ToolTip="Tenta conectar com o que está preenchido, sem salvar nada" />
+        </DockPanel>
     </StackPanel>
 </ui:FluentWindow>

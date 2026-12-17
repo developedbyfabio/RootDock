@@ -22,6 +22,9 @@ public enum SessionKind
 
     /// <summary>FTP ou FTPS: abre direto no gerenciador de arquivos (sem terminal).</summary>
     Ftp,
+
+    /// <summary>Banco de dados MySQL/MariaDB: editor SQL e resultados numa aba do RootDock.</summary>
+    Database,
 }
 
 /// <summary>Ambiente do servidor. Produção ganha destaque visual e confirmação de comandos perigosos.</summary>
@@ -86,6 +89,12 @@ public sealed class SessionEntry
     /// <summary>Opções de FTP/FTPS (só para <see cref="SessionKind.Ftp"/>).</summary>
     public RootDock.Core.Ftp.FtpSettings? Ftp { get; set; }
 
+    /// <summary>Banco selecionado ao conectar (só para <see cref="SessionKind.Database"/>; vazio = nenhum).</summary>
+    public string? Database { get; set; }
+
+    /// <summary>Qual banco é (só para <see cref="SessionKind.Database"/>). No SQLite, <see cref="Host"/> é o caminho do arquivo.</summary>
+    public RootDock.Core.Database.DbEngine DatabaseEngine { get; set; }
+
     /// <summary>Porta padrão de cada protocolo.</summary>
     public static int DefaultPort(SessionKind kind) => kind switch
     {
@@ -93,6 +102,7 @@ public sealed class SessionEntry
         SessionKind.Rdp => 3389,
         SessionKind.Vnc => 5900,
         SessionKind.Ftp => 21,
+        SessionKind.Database => 3306,
         _ => 22,
     };
 
@@ -161,6 +171,23 @@ public sealed class SessionEntry
                 return Serial?.Describe() ?? "Serial";
             }
 
+            if (Kind == SessionKind.Database)
+            {
+                var dialect = RootDock.Core.Database.DbDialect.For(DatabaseEngine);
+                if (DatabaseEngine == RootDock.Core.Database.DbEngine.Sqlite)
+                {
+                    return "sqlite: " + System.IO.Path.GetFileName(Host);
+                }
+
+                var prefix = DatabaseEngine switch
+                {
+                    RootDock.Core.Database.DbEngine.PostgreSql => "postgres://",
+                    RootDock.Core.Database.DbEngine.SqlServer => "sqlserver://",
+                    _ => "mysql://",
+                };
+                return prefix + (string.IsNullOrWhiteSpace(Username) ? "" : Username + "@") + Host + (Port == dialect.DefaultPort ? "" : ":" + Port);
+            }
+
             var user = string.IsNullOrWhiteSpace(Username) ? "" : Username + "@";
             var port = Port == DefaultPort(Kind) ? "" : ":" + Port;
             var scheme = Kind switch
@@ -168,6 +195,7 @@ public sealed class SessionEntry
                 SessionKind.Telnet => "telnet://",
                 SessionKind.Rdp => "rdp://",
                 SessionKind.Vnc => "vnc://",
+                SessionKind.Database => "mysql://",
                 SessionKind.Ftp => Ftp?.Security == RootDock.Core.Ftp.FtpSecurity.None ? "ftp://" : "ftps://",
                 _ => "",
             };
@@ -184,6 +212,13 @@ public sealed class SessionDocument
     public List<string> Folders { get; set; } = [];
 
     public List<SessionEntry> Sessions { get; set; } = [];
+
+    /// <summary>
+    /// Sessões do arquivo que esta versão não soube ler (criadas por uma versão mais nova), como JSON.
+    /// Não aparecem na lista, mas são preservadas: voltam para o arquivo a cada gravação.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<string> Unreadable { get; } = [];
 
     /// <summary>
     /// O usuário arrumou a ordem arrastando: pastas e sessões aparecem na ordem das listas acima.

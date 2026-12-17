@@ -8,6 +8,7 @@ using RootDock.Core.Ftp;
 using RootDock.Core.Rdp;
 using RootDock.Core.Security;
 using RootDock.Core.Serial;
+using RootDock.Core.Database;
 using RootDock.Core.Sessions;
 using Wpf.Ui.Controls;
 using Button = Wpf.Ui.Controls.Button;
@@ -30,6 +31,12 @@ public partial class SessionEditorWindow : FluentWindow
     private readonly List<string> _tags;
     private bool _connect;
     private bool _ready;
+    private readonly SessionLogins _logins;
+    private readonly DatabaseTest? _test;
+    private CancellationTokenSource? _testing;
+
+    /// <summary>Testa a conexão de uma sessão de banco ainda não salva; devolve o que achou (versão, bancos) ou lança o erro.</summary>
+    public delegate Task<string> DatabaseTest(SessionEntry entry, string user, string password, CancellationToken ct);
 
     /// <summary>Último modo e protocolo escolhidos em "Nova sessão" (valem enquanto o RootDock está aberto).</summary>
     private static bool _newSessionAdvanced;
@@ -37,9 +44,12 @@ public partial class SessionEditorWindow : FluentWindow
     /// <summary>Opção da lista de bastions.</summary>
     private sealed record JumpOption(Guid? Id, string Name);
 
-    private SessionEditorWindow(SessionEntry entry, IEnumerable<string> folders, bool isNew, IReadOnlyList<SessionEntry> sessions)
+    private SessionEditorWindow(SessionEntry entry, IEnumerable<string> folders, bool isNew, IReadOnlyList<SessionEntry> sessions, CredentialVault vault, DatabaseTest? test)
     {
         InitializeComponent();
+        _logins = new SessionLogins(vault);
+        _test = test;
+        Closed += (_, _) => _testing?.Cancel();
         DialogCentering.KeepCentered(this);
         _entry = entry;
         _isNew = isNew;
@@ -56,6 +66,7 @@ public partial class SessionEditorWindow : FluentWindow
         FolderBox.Text = entry.FolderPath;
         HostBox.Text = entry.Host;
         PortBox.Text = entry.Port.ToString();
+        EngineBox.SelectedIndex = (int)entry.DatabaseEngine;
         UserBox.Text = entry.Username ?? "";
         KeyBox.Text = entry.PrivateKeyPath ?? "";
         StartupBox.Text = entry.StartupCommand ?? "";
@@ -75,6 +86,7 @@ public partial class SessionEditorWindow : FluentWindow
             .Where(s => s.Kind == SessionKind.Ssh && s.Id != entry.Id)
             .OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(s => new JumpOption(s.Id, $"{s.Name}  ({s.Endpoint})")));
+        DatabaseBox.Text = entry.Database ?? "";
         JumpBox.ItemsSource = jumps;
         JumpBox.SelectedItem = jumps.FirstOrDefault(j => j.Id == entry.JumpSessionId) ?? jumps[0];
         AgentBox.IsChecked = entry.UseAgent;
@@ -121,6 +133,7 @@ public partial class SessionEditorWindow : FluentWindow
             SessionKind.Rdp => RdpKind,
             SessionKind.Vnc => VncKind,
             SessionKind.Ftp => FtpKind,
+            SessionKind.Database => DbKind,
             _ => SshKind,
         }).IsChecked = true;
         // Nova sessão abre no modo Simples (ou no último escolhido); editar abre no Avançado.
@@ -133,10 +146,11 @@ public partial class SessionEditorWindow : FluentWindow
 
     /// <summary>Edita uma cópia da sessão. Retorna null se cancelado.</summary>
     public static SessionEditResult? Edit(
-        Window owner, SessionEntry entry, IEnumerable<string> folders, CredentialVault vault, bool isNew, IReadOnlyList<SessionEntry> sessions)
+        Window owner, SessionEntry entry, IEnumerable<string> folders, CredentialVault vault, bool isNew, IReadOnlyList<SessionEntry> sessions,
+        DatabaseTest? testDatabase = null)
     {
         var copy = entry.Copy();
-        var dialog = new SessionEditorWindow(copy, folders, isNew, sessions) { Owner = owner };
+        var dialog = new SessionEditorWindow(copy, folders, isNew, sessions, vault, testDatabase) { Owner = owner };
         return dialog.ShowDialog() == true ? new SessionEditResult(copy, dialog._connect) : null;
     }
 
@@ -146,6 +160,7 @@ public partial class SessionEditorWindow : FluentWindow
         : RdpKind.IsChecked == true ? SessionKind.Rdp
         : VncKind.IsChecked == true ? SessionKind.Vnc
         : FtpKind.IsChecked == true ? SessionKind.Ftp
+        : DbKind.IsChecked == true ? SessionKind.Database
         : SessionKind.Ssh;
 
     private const string AutoResolutionLabel = "Automática (acompanha a aba)";
@@ -167,12 +182,56 @@ public partial class SessionEditorWindow : FluentWindow
         }
 
         // Porta padrão acompanha o protocolo (22, 23, 3389), a menos que já tenha sido mudada à mão.
-        if (int.TryParse(PortBox.Text, out var port) && port is 22 or 23 or 3389 or 5900 or 21 or 990)
+        if (int.TryParse(PortBox.Text, out var port) && port is 22 or 23 or 3389 or 5900 or 21 or 990 or 3306 or 5432 or 1433 or 0)
         {
-            PortBox.Text = SelectedKind == SessionKind.Ftp && TagOf(FtpSecurityBox) == "Implicit" ? "990" : SessionEntry.DefaultPort(SelectedKind).ToString();
+            PortBox.Text = SelectedKind == SessionKind.Ftp && TagOf(FtpSecurityBox) == "Implicit" ? "990"
+                : SelectedKind == SessionKind.Database ? DbDialect.For(SelectedEngine).DefaultPort.ToString()
+                : SessionEntry.DefaultPort(SelectedKind).ToString();
         }
 
         ApplyLayout();
+    }
+
+    private DbEngine SelectedEngine => Enum.Parse<DbEngine>(TagOf(EngineBox));
+
+    private bool IsSqlite => SelectedKind == SessionKind.Database && SelectedEngine == DbEngine.Sqlite;
+
+    /// <summary>A porta padrão acompanha o tipo de banco (3306, 5432, 1433), a menos que já tenha sido mudada à mão.</summary>
+    private void OnEngineChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready)
+        {
+            return;
+        }
+
+        if (int.TryParse(PortBox.Text, out var port) && port is 3306 or 5432 or 1433 or 0 or 22)
+        {
+            PortBox.Text = DbDialect.For(SelectedEngine).DefaultPort.ToString();
+        }
+
+        // Trocar entre servidor e arquivo: o que estava digitado não serve para o outro.
+        var looksLikeFile = HostBox.Text.Contains('\\') || HostBox.Text.Contains('/') || File.Exists(HostBox.Text.Trim().Trim('"'));
+        if (looksLikeFile != (SelectedEngine == DbEngine.Sqlite))
+        {
+            HostBox.Text = "";
+        }
+
+        Show(TestResult, false);
+        ApplyLayout();
+    }
+
+    private void OnBrowseDatabase(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Escolha o arquivo do banco SQLite",
+            Filter = "Bancos SQLite (*.db;*.sqlite;*.sqlite3;*.db3)|*.db;*.sqlite;*.sqlite3;*.db3|Todos os arquivos|*.*",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            HostBox.Text = dialog.FileName;
+        }
     }
 
     /// <summary>FTPS implícito usa a porta 990; os outros, 21.</summary>
@@ -207,7 +266,7 @@ public partial class SessionEditorWindow : FluentWindow
     {
         var kind = SelectedKind;
         var advanced = Advanced;
-        var network = kind is SessionKind.Ssh or SessionKind.Telnet or SessionKind.Rdp or SessionKind.Vnc or SessionKind.Ftp;
+        var network = kind is SessionKind.Ssh or SessionKind.Telnet or SessionKind.Rdp or SessionKind.Vnc or SessionKind.Ftp or SessionKind.Database;
         var terminal = kind is SessionKind.Ssh or SessionKind.Telnet;
 
         Show(NameField, advanced);
@@ -215,7 +274,15 @@ public partial class SessionEditorWindow : FluentWindow
         Show(HostField, network);
         Show(SerialPortField, kind == SessionKind.Serial);
         Show(SerialDetailsField, kind == SessionKind.Serial && advanced);
-        Show(UserField, network && kind != SessionKind.Vnc); // VNC só tem senha
+        var sqlite = IsSqlite;
+        var engine = kind == SessionKind.Database ? SelectedEngine : DbEngine.MySql;
+        Show(EngineField, kind == SessionKind.Database);
+        Show(UserField, network && kind != SessionKind.Vnc && !sqlite); // VNC só tem senha; SQLite é um arquivo
+        HostLabel.Text = sqlite ? "Arquivo" : "Servidor";
+        HostBox.PlaceholderText = sqlite ? "Caminho do arquivo (.db, .sqlite)" : "IP ou nome do host";
+        Show(PortLabel, !sqlite);
+        Show(PortBox, !sqlite);
+        Show(BrowseDatabaseButton, sqlite);
         Show(KeyField, kind == SessionKind.Ssh && advanced);
         Show(EnvironmentField, advanced);
         Show(TagsField, advanced);
@@ -227,7 +294,29 @@ public partial class SessionEditorWindow : FluentWindow
         Show(LoginsField, advanced && network && _hasLogins);
         Show(AdvancedSeparator, advanced);
         Show(CompanyField, advanced);
-        Show(JumpField, kind == SessionKind.Ssh && advanced);
+        Show(DatabaseField, kind == SessionKind.Database && !sqlite);
+        Show(PasswordField, kind == SessionKind.Database && !sqlite);
+        DatabaseLabel.Text = engine == DbEngine.PostgreSql ? "Banco" : "Banco (opcional)";
+        DatabaseBox.PlaceholderText = engine switch
+        {
+            DbEngine.PostgreSql => "Vazio = postgres (cada sessão abre um banco; os schemas aparecem na lateral)",
+            DbEngine.SqlServer => "Vazio = o banco padrão do login",
+            _ => "Vazio = escolher depois (USE ou na lista de bancos)",
+        };
+        Show(TestButton, kind == SessionKind.Database && _test is not null);
+        if (kind != SessionKind.Database)
+        {
+            Show(TestResult, false);
+        }
+
+        PasswordBox.PlaceholderText = kind == SessionKind.Database && SavedPassword() is not null
+            ? "Senha salva no Cofre (deixe vazio para manter)"
+            : "Fica guardada no Cofre do Windows";
+        Show(JumpField, (kind == SessionKind.Ssh && advanced) || (kind == SessionKind.Database && !sqlite));
+        JumpLabel.Text = kind == SessionKind.Database ? "Túnel SSH (opcional)" : "Bastion (ProxyJump)";
+        JumpBox.ToolTip = kind == SessionKind.Database
+            ? "Conecta ao banco por dentro desta sessão SSH (banco que só aceita conexão do próprio servidor ou da rede dele). Em Servidor, use o endereço visto a partir do servidor SSH (ex.: 127.0.0.1)."
+            : "Entra primeiro nesta outra sessão e, a partir dela, neste servidor (servidores sem acesso direto)";
         Show(AgentField, kind == SessionKind.Ssh && advanced);
         Show(TelnetWarning, kind == SessionKind.Telnet || (kind == SessionKind.Ftp && TagOf(FtpSecurityBox) == "None"));
         TelnetWarning.Text = kind == SessionKind.Ftp
@@ -240,21 +329,29 @@ public partial class SessionEditorWindow : FluentWindow
             SessionKind.Telnet => "Opcional: login automático",
             SessionKind.Rdp => "Ex.: Administrador ou EMPRESA\\joao (vazio = perguntar)",
             SessionKind.Ftp => "Vazio = perguntar ao conectar (ou acesso anônimo)",
+            SessionKind.Database => engine switch
+            {
+                DbEngine.PostgreSql => "Ex.: postgres",
+                DbEngine.SqlServer => "Ex.: sa (vazio = a sua conta do Windows)",
+                _ => "Ex.: root",
+            },
             _ => "Vazio = pedir no terminal ao conectar",
         };
         ModeHint.Text = kind switch
         {
             SessionKind.Telnet => "Só o essencial. Se informar o usuário (e salvar a senha em Logins salvos), o RootDock faz o login sozinho.",
             SessionKind.Ftp => "Servidor, usuário e o tipo de segurança. Abre direto no gerenciador de arquivos (computador e servidor lado a lado). A senha é pedida ao conectar e pode ficar salva no Cofre do Windows.",
+            SessionKind.Database => "MySQL, MariaDB, PostgreSQL, SQL Server ou SQLite. A senha fica guardada no Cofre do Windows, e Testar conexão confere tudo antes de salvar. Com túnel SSH, o banco é acessado por dentro de uma sessão SSH salva.",
             SessionKind.Vnc => "Só o servidor (porta padrão 5900; tela :1 = 5901). A senha é pedida ao conectar e pode ficar salva no Cofre do Windows.",
             SessionKind.Rdp => "Área de Trabalho Remota do Windows. Só o essencial: servidor e usuário. A senha é pedida ao conectar (e pode ficar salva no Cofre do Windows). Resolução, copiar e colar, discos e impressoras ficam em Avançado.",
             SessionKind.Serial => "Escolha a porta COM e a velocidade. Consoles de switch e roteador quase sempre usam 9600 (8N1). Formato e controle de fluxo ficam em Avançado.",
             _ => "Só o essencial. Sem usuário, o login é pedido no terminal. Nome, pasta, tags, chave e bastion ficam em Avançado.",
         };
         PrimaryButton.ToolTip = _isNew
-            ? kind is SessionKind.Rdp or SessionKind.Vnc or SessionKind.Ftp
+            ? kind is SessionKind.Rdp or SessionKind.Vnc or SessionKind.Ftp or SessionKind.Database
                 ? kind switch
                 {
+                    SessionKind.Database => "Salva na lista de sessões e abre o editor SQL numa aba",
                     SessionKind.Vnc => "Salva na lista de sessões e abre o VNC numa aba",
                     SessionKind.Ftp => "Salva na lista de sessões e abre o gerenciador de arquivos",
                     _ => "Salva na lista de sessões e abre a Área de Trabalho Remota numa aba",
@@ -372,15 +469,24 @@ public partial class SessionEditorWindow : FluentWindow
         }
         else
         {
-            var host = HostBox.Text.Trim();
+            var host = HostBox.Text.Trim().Trim('"');
+            var sqlite = IsSqlite;
             if (host.Length == 0)
             {
-                ShowError("Informe o servidor (IP ou nome).");
+                ShowError(sqlite ? "Informe o arquivo do banco SQLite." : "Informe o servidor (IP ou nome).");
                 HostBox.Focus();
                 return;
             }
 
-            if (!int.TryParse(PortBox.Text.Trim(), out var port) || port is < 1 or > 65535)
+            if (sqlite && !File.Exists(host))
+            {
+                ShowError("Arquivo não encontrado. Use Procurar... para escolher o banco SQLite.");
+                HostBox.Focus();
+                return;
+            }
+
+            var port = 0;
+            if (!sqlite && (!int.TryParse(PortBox.Text.Trim(), out port) || port is < 1 or > 65535))
             {
                 ShowError("Porta inválida (1 a 65535).");
                 PortBox.Focus();
@@ -436,7 +542,11 @@ public partial class SessionEditorWindow : FluentWindow
             _entry.Serial = null;
             _entry.Host = host;
             _entry.Port = port;
-            _entry.Username = kind == SessionKind.Vnc || string.IsNullOrWhiteSpace(UserBox.Text) ? null : UserBox.Text.Trim();
+            _entry.Username = kind == SessionKind.Vnc || sqlite || string.IsNullOrWhiteSpace(UserBox.Text) ? null : UserBox.Text.Trim();
+            if (sqlite && NameBox.Text.Trim().Length == 0)
+            {
+                NameBox.Text = Path.GetFileName(host); // o nome da sessão é o do arquivo, não o caminho inteiro
+            }
             _entry.PrivateKeyPath = key.Length > 0 ? key : null;
             _entry.Name = NameBox.Text.Trim() is { Length: > 0 } name ? name : host;
         }
@@ -449,10 +559,129 @@ public partial class SessionEditorWindow : FluentWindow
         _entry.Company = string.IsNullOrWhiteSpace(CompanyBox.Text) ? null : CompanyBox.Text.Trim();
         _entry.Branch = string.IsNullOrWhiteSpace(BranchBox.Text) ? null : BranchBox.Text.Trim();
         _entry.Tags = [.. _tags];
-        _entry.JumpSessionId = kind == SessionKind.Ssh ? (JumpBox.SelectedItem as JumpOption)?.Id : null;
+        _entry.DatabaseEngine = kind == SessionKind.Database ? SelectedEngine : DbEngine.MySql;
+        _entry.JumpSessionId = kind == SessionKind.Ssh || (kind == SessionKind.Database && !IsSqlite) ? (JumpBox.SelectedItem as JumpOption)?.Id : null;
+        _entry.Database = kind == SessionKind.Database && !IsSqlite && DatabaseBox.Text.Trim() is { Length: > 0 } database ? database : null;
         _entry.UseAgent = kind == SessionKind.Ssh && AgentBox.IsChecked == true;
+        if (kind == SessionKind.Database && !IsSqlite && PasswordBox.Password.Length > 0)
+        {
+            if (_entry.Username is not { Length: > 0 } user)
+            {
+                ShowError("Informe o usuário do banco para guardar a senha.");
+                UserBox.Focus();
+                return;
+            }
+
+            try
+            {
+                _logins.Save(_entry, user, PasswordBox.Password); // a senha vai para o Cofre do Windows, não para o arquivo de sessões
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+            {
+                ShowError("Não foi possível guardar a senha no Cofre do Windows: " + ex.Message);
+                return;
+            }
+        }
+
         _connect = connect;
         DialogResult = true;
+    }
+
+    /// <summary>A senha já guardada para o usuário que está no campo (ao editar uma sessão).</summary>
+    private string? SavedPassword()
+    {
+        if (_isNew || UserBox.Text.Trim() is not { Length: > 0 } user)
+        {
+            return null;
+        }
+
+        try
+        {
+            return _logins.ReadPassword(_entry, user);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Tenta conectar com o que está preenchido, sem salvar nada.</summary>
+    private async void OnTest(object sender, RoutedEventArgs e)
+    {
+        if (_test is null)
+        {
+            return;
+        }
+
+        if (_testing is { } running)
+        {
+            running.Cancel(); // segundo clique = desistir
+            return;
+        }
+
+        ErrorText.Visibility = Visibility.Collapsed;
+        var host = HostBox.Text.Trim().Trim('"');
+        var engine = SelectedEngine;
+        var sqlite = engine == DbEngine.Sqlite;
+        var user = sqlite ? "" : UserBox.Text.Trim();
+        var needsUser = !sqlite && engine != DbEngine.SqlServer; // SQL Server sem usuário = conta do Windows
+        var port = 0;
+        if (host.Length == 0 || (needsUser && user.Length == 0) || (!sqlite && (!int.TryParse(PortBox.Text.Trim(), out port) || port is < 1 or > 65535)))
+        {
+            ShowTest(false, host.Length == 0 ? (sqlite ? "Informe o arquivo." : "Informe o servidor.") : needsUser && user.Length == 0 ? "Informe o usuário." : "A porta deve ser um número entre 1 e 65535.");
+            (host.Length == 0 ? HostBox : needsUser && user.Length == 0 ? UserBox : (Control)PortBox).Focus();
+            return;
+        }
+
+        var probe = new SessionEntry
+        {
+            Kind = SessionKind.Database,
+            DatabaseEngine = engine,
+            Name = host,
+            Host = host,
+            Port = port,
+            Username = user.Length > 0 ? user : null,
+            Database = !sqlite && DatabaseBox.Text.Trim() is { Length: > 0 } database ? database : null,
+            JumpSessionId = sqlite ? null : (JumpBox.SelectedItem as JumpOption)?.Id,
+        };
+        var password = PasswordBox.Password.Length > 0 ? PasswordBox.Password : SavedPassword() ?? "";
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        _testing = cancel;
+        TestButton.Content = "Testando... (cancelar)";
+        ShowTest(null, sqlite ? "Abrindo o arquivo..." : probe.JumpSessionId is null ? $"Conectando a {host}:{port}..." : $"Abrindo o túnel SSH e conectando a {host}:{port}...");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var found = await _test(probe, user, password, cancel.Token);
+            ShowTest(true, $"Conectou em {watch.ElapsedMilliseconds} ms. {found}");
+        }
+        catch (OperationCanceledException)
+        {
+            ShowTest(false, watch.Elapsed.TotalSeconds >= 39 ? "Sem resposta em 40 segundos: confira o endereço, a porta e se há firewall no caminho." : "Teste cancelado.");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ShowTest(false, ex.Message);
+        }
+        finally
+        {
+            _testing = null;
+            if (IsLoaded)
+            {
+                TestButton.Content = "Testar conexão";
+            }
+        }
+    }
+
+    /// <summary>ok = null: em andamento.</summary>
+    private void ShowTest(bool? ok, string text)
+    {
+        var brush = ok switch { true => "RdDev", false => "RdProd", _ => "RdTextDim" };
+        TestIcon.Symbol = ok switch { true => Wpf.Ui.Controls.SymbolRegular.CheckmarkCircle20, false => Wpf.Ui.Controls.SymbolRegular.ErrorCircle20, _ => Wpf.Ui.Controls.SymbolRegular.ArrowSync20 };
+        TestIcon.SetResourceReference(ForegroundProperty, brush);
+        TestResult.SetResourceReference(Border.BorderBrushProperty, ok is null ? "RdBorder" : brush);
+        TestText.Text = text;
+        TestResult.Visibility = Visibility.Visible;
     }
 
     private void OnBrowseKey(object sender, RoutedEventArgs e)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace RootDock.Core.Sessions;
 
@@ -35,8 +36,42 @@ public sealed class SessionStore
 
             try
             {
-                using var stream = File.OpenRead(_path);
-                var document = JsonSerializer.Deserialize<SessionDocument>(stream, JsonOptions) ?? new SessionDocument();
+                // Cada sessão é lida à parte: uma que esta versão não entende (por exemplo, um tipo criado por uma
+                // versão mais nova) fica guardada como veio e volta para o arquivo ao gravar, sem derrubar as outras.
+                var root = JsonNode.Parse(File.ReadAllText(_path), documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+                if (root is null)
+                {
+                    return new SessionDocument();
+                }
+
+                if (root is not JsonObject top)
+                {
+                    throw new JsonException("O arquivo de sessões não é um objeto JSON.");
+                }
+
+                var key = top.Select(p => p.Key).FirstOrDefault(k => k.Equals("sessions", StringComparison.OrdinalIgnoreCase));
+                var items = key is null ? null : top[key] as JsonArray;
+                if (key is not null)
+                {
+                    top.Remove(key);
+                }
+
+                var document = top.Deserialize<SessionDocument>(JsonOptions) ?? new SessionDocument();
+                foreach (var item in items ?? [])
+                {
+                    try
+                    {
+                        if (item.Deserialize<SessionEntry>(JsonOptions) is { } entry)
+                        {
+                            document.Sessions.Add(entry);
+                        }
+                    }
+                    catch (JsonException) when (item is JsonObject)
+                    {
+                        document.Unreadable.Add(item.ToJsonString());
+                    }
+                }
+
                 Normalize(document);
                 return document;
             }
@@ -56,7 +91,25 @@ public sealed class SessionStore
             var temp = _path + ".tmp";
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, document, JsonOptions);
+                if (document.Unreadable.Count == 0)
+                {
+                    JsonSerializer.Serialize(stream, document, JsonOptions);
+                }
+                else
+                {
+                    // As sessões que esta versão não entendeu voltam para o arquivo exatamente como estavam.
+                    var root = JsonSerializer.SerializeToNode(document, JsonOptions)!.AsObject();
+                    var sessions = root["sessions"] as JsonArray ?? [];
+                    root["sessions"] ??= sessions;
+                    foreach (var raw in document.Unreadable)
+                    {
+                        sessions.Add(JsonNode.Parse(raw));
+                    }
+
+                    using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, Encoder = JsonOptions.Encoder });
+                    root.WriteTo(writer, JsonOptions);
+                }
+
                 stream.Flush(flushToDisk: true);
             }
 

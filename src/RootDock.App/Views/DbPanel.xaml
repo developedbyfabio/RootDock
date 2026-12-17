@@ -1,0 +1,29 @@
+<UserControl x:Class="RootDock.App.Views.DbPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <DockPanel>
+        <Grid DockPanel.Dock="Top" Margin="10,8,8,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock x:Name="TitleText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="ServerText" FontSize="11" Foreground="{DynamicResource RdTextDim}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <ui:Button Grid.Column="1" x:Name="RefreshButton" Appearance="Transparent" Padding="6" BorderThickness="0" Click="OnRefresh"
+                       ToolTip="Recarregar a lista de bancos e tabelas" AutomationProperties.Name="Recarregar estrutura do banco">
+                <ui:SymbolIcon Symbol="ArrowClockwise20" />
+            </ui:Button>
+        </Grid>
+        <ui:TextBox DockPanel.Dock="Top" x:Name="FilterBox" Margin="8,0,8,6" PlaceholderText="Filtrar tabelas" TextChanged="OnFilterChanged"
+                    AutomationProperties.Name="Filtrar tabelas" />
+        <TextBlock DockPanel.Dock="Bottom" x:Name="HintText" Margin="10,6" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource RdTextDim}"
+                   Text="Dois cliques numa tabela ou num item mostram o resultado na grade, sem mexer no seu script. Botão direito: mais ações." />
+        <TextBlock x:Name="EmptyText" Margin="14,18" TextWrapping="Wrap" Foreground="{DynamicResource RdTextDim}" Visibility="Collapsed" />
+        <TreeView x:Name="Tree" Background="Transparent" BorderThickness="0" Margin="2,0"
+                  VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling"
+                  AutomationProperties.Name="Estrutura do banco de dados" />
+    </DockPanel>
+</UserControl>
