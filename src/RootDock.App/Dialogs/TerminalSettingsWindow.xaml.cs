@@ -163,7 +163,7 @@ public partial class TerminalSettingsWindow : FluentWindow
         var theme = TerminalThemes.Get(a.Theme);
         var c = theme.Colors;
         PreviewBox.Background = Brush(theme.Background);
-        PreviewText.FontFamily = new FontFamily($"{a.FontFamily}, Cascadia Mono, Consolas");
+        PreviewText.FontFamily = RootDock.App.Services.AppFonts.WithFallback(a.FontFamily);
         PreviewText.FontSize = Math.Clamp(SizeBox.Value ?? _initialSize, 8, 32) * 0.92;
         PreviewText.LineHeight = PreviewText.FontSize * a.LineHeight * 1.2;
         PreviewText.Inlines.Clear();

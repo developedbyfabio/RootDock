@@ -259,7 +259,7 @@ public partial class FilesPanel : UserControl
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var normal = new Typeface(List.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         var typeface = column == FileColumn.Permissions
-            ? new Typeface(new FontFamily("Cascadia Mono, Consolas"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal)
+            ? new Typeface(RootDock.App.Services.AppFonts.Mono, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal)
             : normal;
         var size = column switch
         {

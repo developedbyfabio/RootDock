@@ -68,7 +68,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <Border Width="34" Height="22" CornerRadius="4" Background="{Binding Background}" BorderBrush="#33FFFFFF" BorderThickness="1" Margin="0,0,10,0">
-                                    <TextBlock Text="Aa" Foreground="{Binding Foreground}" FontFamily="Cascadia Mono, Consolas" FontSize="11"
+                                    <TextBlock Text="Aa" Foreground="{Binding Foreground}" FontFamily="{DynamicResource RdMono}" FontSize="11"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />

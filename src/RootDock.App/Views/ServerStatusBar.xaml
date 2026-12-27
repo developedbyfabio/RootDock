@@ -143,7 +143,7 @@
                         <TextBlock Text="{Binding Hostname}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource RdText}" />
                     </DockPanel>
                     <TextBlock Text="{Binding SystemText}" Foreground="{DynamicResource RdTextDim}" Margin="0,2,0,0" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding IpText}" Foreground="{DynamicResource RdTextDim}" Margin="0,2,0,12" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" />
+                    <TextBlock Text="{Binding IpText}" Foreground="{DynamicResource RdTextDim}" Margin="0,2,0,12" TextWrapping="Wrap" FontFamily="{DynamicResource RdMono}" FontSize="11.5" />
 
                     <UniformGrid Columns="4" Margin="0,0,0,14">
                         <StackPanel>
@@ -182,7 +182,7 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="44" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Mount}" Foreground="{DynamicResource RdText}" TextTrimming="CharacterEllipsis" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+                                    <TextBlock Text="{Binding Mount}" Foreground="{DynamicResource RdText}" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource RdMono}" FontSize="12" />
                                     <ProgressBar Grid.Column="1" Height="6" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" Foreground="{Binding Brush}"
                                                  Background="{DynamicResource RdBorder}" VerticalAlignment="Center" />
                                     <TextBlock Grid.Column="2" Text="{Binding Percent, StringFormat={}{0:0}%}" Foreground="{DynamicResource RdText}" HorizontalAlignment="Right" FontSize="12" />
@@ -203,7 +203,7 @@
                                         <ColumnDefinition Width="64" />
                                         <ColumnDefinition Width="64" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Command}" Foreground="{DynamicResource RdText}" TextTrimming="CharacterEllipsis" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+                                    <TextBlock Text="{Binding Command}" Foreground="{DynamicResource RdText}" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource RdMono}" FontSize="12" />
                                     <TextBlock Grid.Column="1" Text="{Binding User}" Foreground="{DynamicResource RdTextDim}" FontSize="12" TextTrimming="CharacterEllipsis" />
                                     <TextBlock Grid.Column="2" Text="{Binding Cpu, StringFormat=CPU {0}}" Foreground="{DynamicResource RdText}" FontSize="12" HorizontalAlignment="Right" />
                                     <TextBlock Grid.Column="3" Text="{Binding Memory, StringFormat=RAM {0}}" Foreground="{DynamicResource RdTextDim}" FontSize="12" HorizontalAlignment="Right" />

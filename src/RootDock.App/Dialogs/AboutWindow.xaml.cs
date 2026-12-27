@@ -65,7 +65,7 @@ public partial class AboutWindow : FluentWindow
         {
             InfoGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var label = new TextBlock { Text = _info[i].Label, Foreground = (System.Windows.Media.Brush)FindResource("RdTextDim"), Margin = new Thickness(0, 3, 0, 3) };
-            var value = new TextBlock { Text = _info[i].Value, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 3), FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"), FontSize = 12 };
+            var value = new TextBlock { Text = _info[i].Value, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 3), FontFamily = RootDock.App.Services.AppFonts.Mono, FontSize = 12 };
             if (_info[i].Label is "Código-fonte")
             {
                 var url = _info[i].Value;

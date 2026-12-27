@@ -26,7 +26,7 @@
                 <TextBlock Grid.Column="2" Text="{Binding SizeText}" Foreground="{DynamicResource RdTextDim}" HorizontalAlignment="Right" Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12" />
                 <TextBlock Grid.Column="3" Text="{Binding ModifiedText}" Foreground="{DynamicResource RdTextDim}" VerticalAlignment="Center" FontSize="12" />
                 <TextBlock Grid.Column="4" Text="{Binding Permissions}" Foreground="{DynamicResource RdTextDim}" VerticalAlignment="Center" FontSize="11.5"
-                           FontFamily="Cascadia Mono, Consolas" />
+                           FontFamily="{DynamicResource RdMono}" />
             </Grid>
         </DataTemplate>
 
@@ -92,7 +92,7 @@
                             </Grid.ColumnDefinitions>
                             <ui:Button Tag="L" Icon="{ui:SymbolIcon ArrowUp20}" Appearance="Transparent" Padding="6" Click="OnUp" ToolTip="Pasta acima (Backspace)" />
                             <ui:Button Grid.Column="1" Tag="L" Icon="{ui:SymbolIcon Home20}" Appearance="Transparent" Padding="6" Click="OnHome" ToolTip="Pasta pessoal" />
-                            <ui:TextBox Grid.Column="2" x:Name="LeftPath" Tag="L" FontFamily="Cascadia Mono, Consolas" FontSize="12" Padding="8,5" KeyDown="OnPathKey"
+                            <ui:TextBox Grid.Column="2" x:Name="LeftPath" Tag="L" FontFamily="{DynamicResource RdMono}" FontSize="12" Padding="8,5" KeyDown="OnPathKey"
                                         AutomationProperties.Name="Pasta da esquerda" />
                             <StackPanel Grid.Column="3" Orientation="Horizontal">
                                 <ui:Button Tag="L" Icon="{ui:SymbolIcon ArrowClockwise20}" Appearance="Transparent" Padding="6" Click="OnRefresh" ToolTip="Atualizar (F5)" />
@@ -135,7 +135,7 @@
                             </Grid.ColumnDefinitions>
                             <ui:Button Tag="R" Icon="{ui:SymbolIcon ArrowUp20}" Appearance="Transparent" Padding="6" Click="OnUp" ToolTip="Pasta acima (Backspace)" />
                             <ui:Button Grid.Column="1" Tag="R" Icon="{ui:SymbolIcon Home20}" Appearance="Transparent" Padding="6" Click="OnHome" ToolTip="Pasta pessoal" />
-                            <ui:TextBox Grid.Column="2" x:Name="RightPath" Tag="R" FontFamily="Cascadia Mono, Consolas" FontSize="12" Padding="8,5" KeyDown="OnPathKey"
+                            <ui:TextBox Grid.Column="2" x:Name="RightPath" Tag="R" FontFamily="{DynamicResource RdMono}" FontSize="12" Padding="8,5" KeyDown="OnPathKey"
                                         AutomationProperties.Name="Pasta da direita" />
                             <StackPanel Grid.Column="3" Orientation="Horizontal">
                                 <ui:Button Tag="R" Icon="{ui:SymbolIcon ArrowClockwise20}" Appearance="Transparent" Padding="6" Click="OnRefresh" ToolTip="Atualizar (F5)" />

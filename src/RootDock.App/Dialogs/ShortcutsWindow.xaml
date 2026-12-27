@@ -39,7 +39,7 @@
                                                     <ColumnDefinition Width="205" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding Keys}" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{DynamicResource RdText}"
+                                                <TextBlock Text="{Binding Keys}" FontFamily="{DynamicResource RdMono}" FontSize="12" Foreground="{DynamicResource RdText}"
                                                            TextWrapping="Wrap" VerticalAlignment="Top" />
                                                 <TextBlock Grid.Column="1" Text="{Binding Action}" Foreground="{DynamicResource RdTextDim}" TextWrapping="Wrap" FontSize="12.5" />
                                             </Grid>

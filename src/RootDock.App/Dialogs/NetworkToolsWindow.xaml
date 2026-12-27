@@ -53,7 +53,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <ui:TextBox x:Name="InputBox" FontFamily="Cascadia Mono, Consolas" PreviewKeyDown="OnInputKey" />
+                            <ui:TextBox x:Name="InputBox" FontFamily="{DynamicResource RdMono}" PreviewKeyDown="OnInputKey" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
                                 <ui:Button x:Name="ActiveHostButton" Content="Do terminal" Margin="0,0,8,0" Click="OnUseActiveHost"
                                            ToolTip="Usa o servidor do terminal ativo" Icon="{ui:SymbolIcon WindowConsole20}" />
@@ -71,7 +71,7 @@
                         <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="{DynamicResource RdTextDim}" TextTrimming="CharacterEllipsis" />
                     </DockPanel>
 
-                    <TextBox x:Name="OutputBox" Margin="0,12,0,0" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12.5"
+                    <TextBox x:Name="OutputBox" Margin="0,12,0,0" IsReadOnly="True" FontFamily="{DynamicResource RdMono}" FontSize="12.5"
                              Background="{DynamicResource RdInset}" BorderBrush="{DynamicResource RdBorder}" Padding="10,8"
                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" />
                 </DockPanel>

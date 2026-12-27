@@ -44,7 +44,7 @@ public partial class SshKeyWindow : FluentWindow
                 AgentKeys.Children.Add(new System.Windows.Controls.TextBlock
                 {
                     Text = $"•  {key.Type.Replace("ssh-", "")}  {key.Comment}   {key.Fingerprint}",
-                    FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"),
+                    FontFamily = RootDock.App.Services.AppFonts.Mono,
                     FontSize = 11,
                     Margin = new Thickness(0, 2, 0, 0),
                     TextTrimming = TextTrimming.CharacterEllipsis,

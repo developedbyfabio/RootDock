@@ -54,9 +54,9 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Text="Versão instalada" Foreground="{DynamicResource RdTextDim}" Margin="0,3" />
-                    <TextBlock x:Name="CurrentText" Grid.Column="1" Margin="0,3" FontFamily="Cascadia Mono, Consolas" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock x:Name="CurrentText" Grid.Column="1" Margin="0,3" FontFamily="{DynamicResource RdMono}" FontSize="12" VerticalAlignment="Center" />
                     <TextBlock Grid.Row="1" Text="Origem" Foreground="{DynamicResource RdTextDim}" Margin="0,3" />
-                    <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,3" FontFamily="Cascadia Mono, Consolas" FontSize="12" VerticalAlignment="Center">
+                    <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,3" FontFamily="{DynamicResource RdMono}" FontSize="12" VerticalAlignment="Center">
                         <Hyperlink x:Name="SourceLink" Click="OnOpenReleases" ToolTip="Abrir as versões publicadas no GitHub">
                             <Run x:Name="SourceText" />
                         </Hyperlink>

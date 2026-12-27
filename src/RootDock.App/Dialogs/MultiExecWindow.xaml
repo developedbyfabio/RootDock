@@ -105,7 +105,7 @@
                 </DockPanel>
                 <TextBox Grid.Row="1" x:Name="CommandBox" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="86" MaxHeight="180"
                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                         FontFamily="Cascadia Mono, Consolas" FontSize="13" Padding="10,8" TextChanged="OnCommandChanged"
+                         FontFamily="{DynamicResource RdMono}" FontSize="13" Padding="10,8" TextChanged="OnCommandChanged"
                          ToolTip="Pode ter várias linhas (vira um script). Roda sem terminal interativo: comandos que pedem senha (sudo com senha) não funcionam." />
 
                 <!-- Opções -->
@@ -133,7 +133,7 @@
                             <TextBlock x:Name="DangerReasons" TextWrapping="Wrap" Margin="0,4,0,8" />
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="Para liberar, digite " VerticalAlignment="Center" />
-                                <TextBlock Text="EXECUTAR" FontFamily="Cascadia Mono, Consolas" FontWeight="Bold" VerticalAlignment="Center" />
+                                <TextBlock Text="EXECUTAR" FontFamily="{DynamicResource RdMono}" FontWeight="Bold" VerticalAlignment="Center" />
                                 <ui:TextBox x:Name="ConfirmBox" Width="160" Margin="10,0,0,0" TextChanged="OnConfirmChanged" />
                             </StackPanel>
                         </StackPanel>
@@ -194,7 +194,7 @@
                                             <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="2" Text="{Binding Duration}" Foreground="{DynamicResource RdTextDim}" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="3" Text="{Binding ExitCode}" Foreground="{DynamicResource RdTextDim}" VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="4" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                                            <TextBlock Grid.Column="4" Text="{Binding Summary}" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource RdMono}" FontSize="12"
                                                        Foreground="{DynamicResource RdTextDim}" VerticalAlignment="Center" />
                                         </Grid>
                                     </DataTemplate>
@@ -221,7 +221,7 @@
                                            ToolTip="Um arquivo por servidor, mais o resumo da execução" />
                             </StackPanel>
                         </DockPanel>
-                        <TextBox x:Name="OutputBox" IsReadOnly="True" BorderThickness="0" Background="Transparent" FontFamily="Cascadia Mono, Consolas" FontSize="12.5"
+                        <TextBox x:Name="OutputBox" IsReadOnly="True" BorderThickness="0" Background="Transparent" FontFamily="{DynamicResource RdMono}" FontSize="12.5"
                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" Padding="12,4,12,10" />
                     </DockPanel>
                 </Border>

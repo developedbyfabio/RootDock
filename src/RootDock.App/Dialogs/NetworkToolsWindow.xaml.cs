@@ -174,7 +174,7 @@ public partial class NetworkToolsWindow : FluentWindow
                 Add("Servidor", _dnsServerBox);
                 break;
             case "ports":
-                _portsBox = new System.Windows.Controls.TextBox { Text = "comuns", Width = 300, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"), ToolTip = "\"comuns\" (as ~50 mais usadas), ou lista e faixas: 22,80,443,8000-8100" };
+                _portsBox = new System.Windows.Controls.TextBox { Text = "comuns", Width = 300, FontFamily = RootDock.App.Services.AppFonts.Mono, ToolTip = "\"comuns\" (as ~50 mais usadas), ou lista e faixas: 22,80,443,8000-8100" };
                 Add("Portas", _portsBox);
                 NoteText.Text = "Use só em servidores e redes que você administra: varrer portas de terceiros pode ser considerado ataque.";
                 NoteText.Visibility = Visibility.Visible;

@@ -18,7 +18,7 @@
             <ui:TextBox x:Name="TitleBox" PlaceholderText="ex.: Reiniciar fila do sistema" Margin="0,0,0,12" />
 
             <TextBlock Text="Comando" Margin="0,0,0,4" />
-            <ui:TextBox x:Name="CommandBox" FontFamily="Cascadia Mono, Consolas" PlaceholderText="ex.: tail -n {{linhas}} /var/log/app.log"
+            <ui:TextBox x:Name="CommandBox" FontFamily="{DynamicResource RdMono}" PlaceholderText="ex.: tail -n {{linhas}} /var/log/app.log"
                         AcceptsReturn="True" MinHeight="38" MaxHeight="180" VerticalScrollBarVisibility="Auto" TextChanged="OnCommandChanged" />
             <TextBlock Margin="0,4,0,12" FontSize="11.5" Foreground="{DynamicResource RdTextDim}" TextWrapping="Wrap"
                        Text="Use {{nome}} para campos que você preenche na hora de executar (os valores são escapados para o shell). Várias linhas viram uma macro: cada linha é executada em sequência." />

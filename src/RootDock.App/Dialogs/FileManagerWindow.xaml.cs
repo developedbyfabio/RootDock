@@ -28,7 +28,7 @@ public partial class FileManagerWindow : FluentWindow
     private static readonly Brush Same = Freeze(new SolidColorBrush(Color.FromRgb(0x5B, 0x61, 0x70)));
     private static readonly Brush Dim = Freeze(new SolidColorBrush(Color.FromRgb(0x8B, 0x93, 0xA5)));
     private static readonly Brush Bad = Freeze(new SolidColorBrush(Color.FromRgb(0xF7, 0x76, 0x8E)));
-    private static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
+    private static FontFamily Mono => RootDock.App.Services.AppFonts.Mono;
 
     private readonly FileManagerSource _source;
     private readonly TransferQueue _transfers;

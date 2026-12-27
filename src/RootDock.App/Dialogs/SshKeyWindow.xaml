@@ -37,11 +37,11 @@
                     <TextBlock Grid.Row="1" Text="Arquivo" Margin="0,0,16,6" Foreground="{DynamicResource RdTextDim}" />
                     <TextBlock x:Name="PathText" Grid.Row="1" Grid.Column="1" Margin="0,0,0,6" TextTrimming="CharacterEllipsis" />
                     <TextBlock Grid.Row="2" Text="Impressão digital" Margin="0,0,16,6" Foreground="{DynamicResource RdTextDim}" />
-                    <TextBlock x:Name="FingerprintText" Grid.Row="2" Grid.Column="1" Margin="0,0,0,6" FontFamily="Cascadia Mono, Consolas" />
+                    <TextBlock x:Name="FingerprintText" Grid.Row="2" Grid.Column="1" Margin="0,0,0,6" FontFamily="{DynamicResource RdMono}" />
                 </Grid>
                 <TextBlock Text="Chave pública (pode ser compartilhada)" Margin="0,8,0,4" Foreground="{DynamicResource RdTextDim}" />
                 <Border Padding="10,8" CornerRadius="6" Background="{DynamicResource RdBackground}" BorderBrush="{DynamicResource RdBorder}" BorderThickness="1">
-                    <TextBlock x:Name="PublicKeyText" TextWrapping="Wrap" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                    <TextBlock x:Name="PublicKeyText" TextWrapping="Wrap" FontFamily="{DynamicResource RdMono}" FontSize="12"
                                Foreground="{DynamicResource RdDev}" />
                 </Border>
                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">

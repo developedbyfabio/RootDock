@@ -87,7 +87,7 @@
 
                     <!-- O comando -->
                     <Border Grid.Row="1" Background="{DynamicResource RdInset}" CornerRadius="4" Padding="7,3" Margin="0,6,0,0" HorizontalAlignment="Left">
-                        <TextBlock Text="{Binding Preview}" FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{DynamicResource RdDev}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Preview}" FontFamily="{DynamicResource RdMono}" FontSize="12" Foreground="{DynamicResource RdDev}" TextWrapping="Wrap" />
                     </Border>
 
                     <!-- O que faz -->
@@ -109,7 +109,7 @@
                                         <StackPanel Margin="0,0,0,6">
                                             <TextBlock Text="{Binding Label}" FontSize="11.5" Foreground="{DynamicResource RdTextDim}" Margin="0,0,0,3" />
                                             <ui:TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="{Binding Placeholder}"
-                                                        FontFamily="Cascadia Mono, Consolas" FontSize="12" Padding="8,4" KeyDown="OnParamKey" />
+                                                        FontFamily="{DynamicResource RdMono}" FontSize="12" Padding="8,4" KeyDown="OnParamKey" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>

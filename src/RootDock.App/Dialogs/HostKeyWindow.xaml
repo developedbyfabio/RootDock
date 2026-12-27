@@ -33,7 +33,7 @@
                 <TextBlock Grid.Row="1" Text="Tipo da chave" Margin="0,0,16,6" Foreground="{DynamicResource RdTextDim}" />
                 <TextBlock x:Name="KeyTypeText" Grid.Row="1" Grid.Column="1" Margin="0,0,0,6" />
                 <TextBlock Grid.Row="2" Text="Impressão digital" Margin="0,0,16,0" Foreground="{DynamicResource RdTextDim}" />
-                <TextBox x:Name="FingerprintText" Grid.Row="2" Grid.Column="1" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" />
+                <TextBox x:Name="FingerprintText" Grid.Row="2" Grid.Column="1" IsReadOnly="True" FontFamily="{DynamicResource RdMono}" />
             </Grid>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">

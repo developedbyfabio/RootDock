@@ -87,7 +87,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <ui:Button Icon="{ui:SymbolIcon ArrowUp20}" Appearance="Transparent" Padding="6" Click="OnLocalUp" ToolTip="Pasta acima (Backspace)" />
-                            <ui:TextBox Grid.Column="1" x:Name="LocalPathBox" FontFamily="Cascadia Mono, Consolas" FontSize="12" Padding="8,5" KeyDown="OnLocalPathKey" />
+                            <ui:TextBox Grid.Column="1" x:Name="LocalPathBox" FontFamily="{DynamicResource RdMono}" FontSize="12" Padding="8,5" KeyDown="OnLocalPathKey" />
                             <StackPanel Grid.Column="2" Orientation="Horizontal">
                                 <ui:Button Icon="{ui:SymbolIcon ArrowClockwise20}" Appearance="Transparent" Padding="6" Click="OnLocalRefresh" ToolTip="Atualizar (F5)" />
                                 <ui:Button AutomationProperties.Name="Nova pasta no computador" Icon="{ui:SymbolIcon FolderAdd20}" Appearance="Transparent" Padding="6" Click="OnLocalNewFolder" ToolTip="Nova pasta (F7)" />
@@ -133,7 +133,7 @@
                             </Grid.ColumnDefinitions>
                             <ui:Button Icon="{ui:SymbolIcon ArrowUp20}" Appearance="Transparent" Padding="6" Click="OnRemoteUp" ToolTip="Pasta acima (Backspace)" />
                             <ui:Button Grid.Column="1" Icon="{ui:SymbolIcon Home20}" Appearance="Transparent" Padding="6" Click="OnRemoteHome" ToolTip="Pasta pessoal" />
-                            <ui:TextBox Grid.Column="2" x:Name="RemotePathBox" FontFamily="Cascadia Mono, Consolas" FontSize="12" Padding="8,5" KeyDown="OnRemotePathKey" />
+                            <ui:TextBox Grid.Column="2" x:Name="RemotePathBox" FontFamily="{DynamicResource RdMono}" FontSize="12" Padding="8,5" KeyDown="OnRemotePathKey" />
                             <StackPanel Grid.Column="3" Orientation="Horizontal">
                                 <ui:Button Icon="{ui:SymbolIcon ArrowClockwise20}" Appearance="Transparent" Padding="6" Click="OnRemoteRefresh" ToolTip="Atualizar (F5)" />
                                 <ui:Button AutomationProperties.Name="Nova pasta no servidor" Icon="{ui:SymbolIcon FolderAdd20}" Appearance="Transparent" Padding="6" Click="OnRemoteNewFolder" ToolTip="Nova pasta (F7)" />

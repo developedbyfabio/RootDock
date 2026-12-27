@@ -23,6 +23,9 @@ public partial class App : Application
             args.SetObserved();
         };
 
+        // Antes de qualquer janela: a fonte de largura fixa que este computador consegue desenhar.
+        AppFonts.Initialize(Resources);
+
         // Fundo de todas as janelas com a cor do tema (o WPF-UI pintaria o cinza padrão dele por
         // baixo do conteúdo dos diálogos). Vale também para as janelas abertas depois.
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, _) =>
@@ -92,14 +95,29 @@ public partial class App : Application
         return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
     }
 
+    private bool _reporting;
+
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Log.Error("Erro na interface", e.Exception);
-        MessageBox.Show(
-            $"Ocorreu um erro inesperado:\n\n{e.Exception.Message}\n\nDetalhes em {AppPaths.Default.LogsDirectory}",
-            "RootDock",
-            MessageBoxButton.OK,
-            MessageBoxImage.Error);
         e.Handled = true;
+        if (_reporting)
+        {
+            return; // um erro que se repete a cada redesenho: um aviso basta, o resto fica no log
+        }
+
+        _reporting = true;
+        try
+        {
+            MessageBox.Show(
+                $"Ocorreu um erro inesperado:\n\n{e.Exception.Message}\n\nDetalhes em {AppPaths.Default.LogsDirectory}",
+                "RootDock",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+        finally
+        {
+            _reporting = false;
+        }
     }
 }
